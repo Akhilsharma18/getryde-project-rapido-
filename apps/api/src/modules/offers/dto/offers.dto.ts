@@ -1,24 +1,25 @@
-import { IsString, IsNotEmpty, IsNumber, IsEnum } from "class-validator";
+import { IsString, IsNotEmpty, IsNumber, IsEnum, IsOptional } from "class-validator";
 import { ApiProperty } from "@nestjs/swagger";
 import { OfferStatus } from "@getryde/shared";
 
 export class SubmitOfferDto {
-  @ApiProperty({ example: "ride-uuid" })
+  @ApiProperty()
   @IsString()
   @IsNotEmpty()
   rideId: string;
 
-  @ApiProperty({ example: 120 })
+  @ApiProperty()
   @IsNumber()
   amount: number;
 
-  @ApiProperty({ example: "RIDER" })
+  @ApiProperty({ required: false })
+  @IsOptional()
   @IsString()
-  offeredBy: string;
+  offeredBy?: string;
 }
 
 export class RespondOfferDto {
-  @ApiProperty({ example: "offer-uuid" })
+  @ApiProperty()
   @IsString()
   @IsNotEmpty()
   offerId: string;
@@ -27,7 +28,8 @@ export class RespondOfferDto {
   @IsEnum(OfferStatus)
   action: OfferStatus;
 
-  @ApiProperty({ example: 135, required: false })
+  @ApiProperty({ required: false })
+  @IsOptional()
   @IsNumber()
   counterAmount?: number;
 }

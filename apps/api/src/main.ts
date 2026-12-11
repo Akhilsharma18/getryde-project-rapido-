@@ -6,13 +6,15 @@ import { AppModule } from "./app.module";
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Enable CORS for Next.js frontend
+  const corsOrigins = process.env.CORS_ORIGINS
+    ? process.env.CORS_ORIGINS.split(",").map((s) => s.trim())
+    : [process.env.FRONTEND_URL || "http://localhost:3000"];
+
   app.enableCors({
-    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    origin: corsOrigins,
     credentials: true,
   });
 
-  // Global validation pipe
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -21,14 +23,12 @@ async function bootstrap() {
     })
   );
 
-  // Set global API prefix
   app.setGlobalPrefix("api");
 
-  // Swagger OpenAPI documentation
   const config = new DocumentBuilder()
     .setTitle("GETRYDE API")
     .setDescription(
-      "Comprehensive REST & Real-time WebSocket API for the GETRYDE Mobility Platform"
+      "REST & Real-time WebSocket API for the GETRYDE Mobility Platform"
     )
     .setVersion("1.0.0")
     .addBearerAuth()
@@ -39,8 +39,7 @@ async function bootstrap() {
 
   const port = process.env.PORT || 4000;
   await app.listen(port);
-  console.log(`🚀 GETRYDE API is running on http://localhost:${port}/api`);
-  console.log(`📖 Swagger API Docs available on http://localhost:${port}/api/docs`);
+  console.log(`GETRYDE API running on http://localhost:${port}/api`);
 }
 
 bootstrap();

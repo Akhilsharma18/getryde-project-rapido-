@@ -1,32 +1,76 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Car, CheckCircle2, ShieldCheck, AlertCircle } from "lucide-react";
+import { Car } from "lucide-react";
 import { toast } from "sonner";
 import { VehicleCategory } from "@getryde/shared";
+import { apiClient, getApiErrorMessage } from "@/services/api-client";
 
 export default function DriverVehiclePage() {
   const [category, setCategory] = useState<VehicleCategory>(VehicleCategory.AUTO);
-  const [make, setMake] = useState("Bajaj");
-  const [model, setModel] = useState("Compact RE 4S");
-  const [year, setYear] = useState("2023");
-  const [plateNumber, setPlateNumber] = useState("KA-03-AA-9988");
-  const [color, setColor] = useState("Yellow / Green");
+  const [make, setMake] = useState("");
+  const [model, setModel] = useState("");
+  const [year, setYear] = useState("");
+  const [plateNumber, setPlateNumber] = useState("");
+  const [color, setColor] = useState("");
+  const [existingVehicle, setExistingVehicle] = useState<any>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const handleSaveVehicle = (e: React.FormEvent) => {
+  const loadVehicle = useCallback(async () => {
+    try {
+      const res = await apiClient.get("/driver/vehicle");
+      const v = res.data?.data;
+      if (v) {
+        setExistingVehicle(v);
+        setCategory(v.category);
+        setMake(v.make);
+        setModel(v.model);
+        setYear(String(v.year));
+        setPlateNumber(v.plateNumber);
+        setColor(v.color);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    loadVehicle();
+  }, [loadVehicle]);
+
+  const handleSaveVehicle = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success("Vehicle details submitted for verification!");
+    if (!make.trim() || !model.trim() || !plateNumber.trim() || !color.trim() || !year.trim()) {
+      toast.error("Please fill in all vehicle fields");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const res = await apiClient.post("/driver/vehicle", {
+        category,
+        make: make.trim(),
+        model: model.trim(),
+        year: Number(year),
+        color: color.trim(),
+        plateNumber: plateNumber.trim().toUpperCase(),
+      });
+      setExistingVehicle(res.data?.data || null);
+      toast.success("Vehicle information saved!");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to save vehicle"));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl sm:text-3xl font-black text-[#111111]">Vehicle Details</h1>
-        <p className="text-xs text-gray-500">Manage registered vehicle specifications and status</p>
+        <p className="text-xs text-gray-500">Register your vehicle before going online</p>
       </div>
 
       <Card className="rounded-3xl border-gray-200 p-6 sm:p-8 bg-white space-y-6">
@@ -36,13 +80,19 @@ export default function DriverVehiclePage() {
               <Car className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-bold text-base text-[#111111]">{plateNumber}</h3>
+              <h3 className="font-bold text-base text-[#111111]">
+                {existingVehicle ? existingVehicle.plateNumber : "No vehicle registered yet"}
+              </h3>
               <p className="text-xs text-gray-500">
-                {make} {model} ({year})
+                {existingVehicle
+                  ? `${existingVehicle.make} ${existingVehicle.model} (${existingVehicle.year})`
+                  : "Enter your vehicle details below"}
               </p>
             </div>
           </div>
-          <Badge variant="success">Verified & Active</Badge>
+          <Badge variant={existingVehicle ? "success" : "warning"}>
+            {existingVehicle ? existingVehicle.status : "REQUIRED"}
+          </Badge>
         </div>
 
         <form onSubmit={handleSaveVehicle} className="space-y-4">
@@ -70,24 +120,52 @@ export default function DriverVehiclePage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Make / Manufacturer" value={make} onChange={(e) => setMake(e.target.value)} />
-            <Input label="Model" value={model} onChange={(e) => setModel(e.target.value)} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Make / Manufacturer"
+              placeholder="e.g. Bajaj, Honda, Maruti"
+              value={make}
+              onChange={(e) => setMake(e.target.value)}
+            />
+            <Input
+              label="Model"
+              placeholder="e.g. RE Compact, Dzire"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+            />
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
-            <Input label="Manufacturing Year" value={year} onChange={(e) => setYear(e.target.value)} />
-            <Input label="Color" value={color} onChange={(e) => setColor(e.target.value)} />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Input
+              label="Manufacturing Year"
+              type="number"
+              placeholder="2024"
+              value={year}
+              onChange={(e) => setYear(e.target.value)}
+            />
+            <Input
+              label="Color"
+              placeholder="e.g. White, Yellow"
+              value={color}
+              onChange={(e) => setColor(e.target.value)}
+            />
             <Input
               label="Registration Plate"
+              placeholder="e.g. DL-01-AA-1234"
               value={plateNumber}
               onChange={(e) => setPlateNumber(e.target.value)}
             />
           </div>
 
           <div className="pt-2">
-            <Button type="submit" variant="accent" size="lg" className="w-full font-bold">
-              Update Vehicle Information
+            <Button
+              type="submit"
+              variant="accent"
+              size="lg"
+              className="w-full font-bold"
+              isLoading={isSaving}
+            >
+              {existingVehicle ? "Update Vehicle Information" : "Save Vehicle"}
             </Button>
           </div>
         </form>

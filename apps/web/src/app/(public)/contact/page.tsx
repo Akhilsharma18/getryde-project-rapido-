@@ -92,7 +92,7 @@ export default function ContactPage() {
                   <div className="space-y-4">
                     <Input
                       label="Your Name"
-                      placeholder="e.g. Rahul Sharma"
+                      placeholder="Enter your full name"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
@@ -100,7 +100,7 @@ export default function ContactPage() {
                     <Input
                       label="Email Address"
                       type="email"
-                      placeholder="e.g. rahul@example.com"
+                      placeholder="you@example.com"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}

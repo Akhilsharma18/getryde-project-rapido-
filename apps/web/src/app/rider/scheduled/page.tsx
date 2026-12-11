@@ -1,35 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Calendar, Clock, MapPin, Plus, Trash2, ArrowRight } from "lucide-react";
+import { MapPin, Plus, Trash2, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { VehicleCategory } from "@getryde/shared";
+import { apiClient, getApiErrorMessage } from "@/services/api-client";
 
 export default function RiderScheduledRidesPage() {
-  const [scheduledList, setScheduledList] = useState([
-    {
-      id: "SCH-901",
-      date: "Tomorrow, 06:30 AM",
-      pickup: "Indiranagar 100 Feet Rd, Bengaluru",
-      dropoff: "Kempegowda International Airport (BLR)",
-      vehicle: "Car (Sedan)",
-      fare: "₹850",
-      status: "SCHEDULED",
-    },
-    {
-      id: "SCH-902",
-      date: "05 Nov 2026, 09:00 AM",
-      pickup: "Koramangala 4th Block",
-      dropoff: "Whitefield ITPL",
-      vehicle: "Auto",
-      fare: "₹180",
-      status: "SCHEDULED",
-    },
-  ]);
+  const [scheduledList, setScheduledList] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   const [pickup, setPickup] = useState("");
   const [destination, setDestination] = useState("");
@@ -37,34 +19,55 @@ export default function RiderScheduledRidesPage() {
   const [time, setTime] = useState("");
   const [vehicle, setVehicle] = useState<VehicleCategory>(VehicleCategory.CAR);
 
-  const handleCreateScheduledRide = (e: React.FormEvent) => {
+  const loadScheduled = useCallback(async () => {
+    try {
+      const res = await apiClient.get("/rider/scheduled");
+      setScheduledList(res.data?.data || []);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to load scheduled rides"));
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadScheduled();
+  }, [loadScheduled]);
+
+  const handleCreateScheduledRide = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pickup || !destination || !date || !time) {
+    if (!pickup.trim() || !destination.trim() || !date || !time) {
       toast.error("Please fill in all fields");
       return;
     }
 
-    const newRide = {
-      id: "SCH-" + Math.floor(100 + Math.random() * 900),
-      date: `${date}, ${time}`,
-      pickup,
-      dropoff: destination,
-      vehicle: vehicle === VehicleCategory.CAR ? "Car" : vehicle === VehicleCategory.AUTO ? "Auto" : "Bike",
-      fare: vehicle === VehicleCategory.CAR ? "₹450" : vehicle === VehicleCategory.AUTO ? "₹220" : "₹110",
-      status: "SCHEDULED",
-    };
-
-    setScheduledList([newRide, ...scheduledList]);
-    toast.success("Ride scheduled! Driver will be dispatched 15 mins before departure.");
-    setPickup("");
-    setDestination("");
-    setDate("");
-    setTime("");
+    try {
+      const scheduledAt = new Date(`${date}T${time}`).toISOString();
+      await apiClient.post("/rider/scheduled", {
+        pickupAddress: pickup.trim(),
+        dropoffAddress: destination.trim(),
+        scheduledAt,
+        vehicleCategory: vehicle,
+      });
+      toast.success("Ride scheduled and saved!");
+      setPickup("");
+      setDestination("");
+      setDate("");
+      setTime("");
+      loadScheduled();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to schedule ride"));
+    }
   };
 
-  const handleCancelRide = (id: string) => {
-    setScheduledList(scheduledList.filter((r) => r.id !== id));
-    toast.warning(`Scheduled ride ${id} cancelled`);
+  const handleCancelRide = async (id: string) => {
+    try {
+      await apiClient.delete(`/rider/scheduled/${id}`);
+      toast.warning("Scheduled ride cancelled");
+      loadScheduled();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to cancel scheduled ride"));
+    }
   };
 
   return (
@@ -72,12 +75,11 @@ export default function RiderScheduledRidesPage() {
       <div>
         <h1 className="text-2xl sm:text-3xl font-black text-[#111111]">Scheduled Rides</h1>
         <p className="text-xs text-gray-500">
-          Book up to 7 days in advance for airport transfers, morning flights, or planned meetings
+          Plan upcoming airport transfers or morning commutes ahead of time
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Form: Schedule New Ride */}
         <div className="lg:col-span-5">
           <Card className="rounded-3xl border-gray-200 p-6 sm:p-8 space-y-5 bg-white shadow-md">
             <h3 className="text-lg font-bold text-[#111111] flex items-center gap-2">
@@ -90,7 +92,7 @@ export default function RiderScheduledRidesPage() {
                 <label className="text-xs font-bold text-gray-700 uppercase">Pickup Location</label>
                 <input
                   type="text"
-                  placeholder="e.g. Indiranagar, Bengaluru"
+                  placeholder="Enter pickup address"
                   required
                   value={pickup}
                   onChange={(e) => setPickup(e.target.value)}
@@ -99,10 +101,12 @@ export default function RiderScheduledRidesPage() {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-gray-700 uppercase">Drop-off Destination</label>
+                <label className="text-xs font-bold text-gray-700 uppercase">
+                  Drop-off Destination
+                </label>
                 <input
                   type="text"
-                  placeholder="e.g. BLR Airport Terminal 2"
+                  placeholder="Enter drop-off address"
                   required
                   value={destination}
                   onChange={(e) => setDestination(e.target.value)}
@@ -134,7 +138,9 @@ export default function RiderScheduledRidesPage() {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-gray-700 uppercase">Vehicle Preference</label>
+                <label className="text-xs font-bold text-gray-700 uppercase">
+                  Vehicle Preference
+                </label>
                 <div className="grid grid-cols-3 gap-2 mt-1">
                   {[
                     { id: VehicleCategory.BIKE, label: "Bike" },
@@ -165,11 +171,14 @@ export default function RiderScheduledRidesPage() {
           </Card>
         </div>
 
-        {/* List of Scheduled Rides */}
         <div className="lg:col-span-7 space-y-4">
           <h3 className="text-lg font-bold text-[#111111]">Upcoming Scheduled Pickups</h3>
 
-          {scheduledList.length === 0 ? (
+          {isLoading ? (
+            <div className="p-12 text-center text-sm text-gray-500 bg-white rounded-3xl border border-gray-200">
+              Loading scheduled rides...
+            </div>
+          ) : scheduledList.length === 0 ? (
             <div className="p-12 text-center text-sm text-gray-500 bg-white rounded-3xl border border-gray-200">
               No upcoming scheduled rides.
             </div>
@@ -178,30 +187,36 @@ export default function RiderScheduledRidesPage() {
               <Card key={ride.id} className="rounded-3xl border-gray-200 p-6 space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-gray-100">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-gray-500">{ride.id}</span>
-                    <Badge variant="accent">{ride.date}</Badge>
+                    <span className="font-mono text-xs font-bold text-gray-500">
+                      {ride.id.slice(0, 8)}
+                    </span>
+                    <Badge variant="accent">
+                      {new Date(ride.scheduledAt).toLocaleString()}
+                    </Badge>
                   </div>
-                  <div className="text-base font-black text-[#111111]">{ride.fare}</div>
+                  <div className="text-base font-black text-[#111111]">
+                    ₹{ride.estimatedFare || 0}
+                  </div>
                 </div>
 
                 <div className="space-y-2 text-xs">
                   <div className="flex items-start gap-2">
                     <MapPin className="w-3.5 h-3.5 text-emerald-600 mt-0.5" />
                     <div>
-                      <span className="text-gray-400">Pickup:</span> {ride.pickup}
+                      <span className="text-gray-400">Pickup:</span> {ride.pickupAddress}
                     </div>
                   </div>
                   <div className="flex items-start gap-2">
                     <MapPin className="w-3.5 h-3.5 text-red-500 mt-0.5" />
                     <div>
-                      <span className="text-gray-400">Drop-off:</span> {ride.dropoff}
+                      <span className="text-gray-400">Drop-off:</span> {ride.dropoffAddress}
                     </div>
                   </div>
                 </div>
 
                 <div className="pt-2 flex items-center justify-between">
                   <span className="text-xs text-gray-500">
-                    Category: <strong className="text-black">{ride.vehicle}</strong>
+                    Category: <strong className="text-black">{ride.vehicleCategory}</strong>
                   </span>
                   <Button
                     variant="ghost"

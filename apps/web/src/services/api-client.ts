@@ -8,8 +8,18 @@ export const apiClient = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
-  timeout: 10000,
+  timeout: 15000,
 });
+
+export function getApiErrorMessage(err: any, fallback = "Something went wrong"): string {
+  const msg = err?.response?.data?.message;
+  if (Array.isArray(msg) && msg.length > 0) return String(msg[0]);
+  if (typeof msg === "string" && msg.trim()) return msg;
+  if (err?.code === "ERR_NETWORK" || err?.message === "Network Error") {
+    return "Cannot connect to GETRYDE backend server. Please ensure the API service is running.";
+  }
+  return err?.message || fallback;
+}
 
 apiClient.interceptors.request.use((config) => {
   const token = useAuthStore.getState().accessToken;
@@ -23,7 +33,12 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    const isAuthEndpoint =
+      originalRequest?.url?.includes("/auth/login") ||
+      originalRequest?.url?.includes("/auth/register") ||
+      originalRequest?.url?.includes("/auth/refresh");
+
+    if (error.response?.status === 401 && !originalRequest?._retry && !isAuthEndpoint) {
       originalRequest._retry = true;
       const refreshToken = useAuthStore.getState().refreshToken;
       if (refreshToken) {
@@ -35,9 +50,11 @@ apiClient.interceptors.response.use(
           useAuthStore.setState({ accessToken, refreshToken: newRefresh });
           originalRequest.headers.Authorization = `Bearer ${accessToken}`;
           return apiClient(originalRequest);
-        } catch (refreshErr) {
+        } catch {
           useAuthStore.getState().logout();
         }
+      } else {
+        useAuthStore.getState().logout();
       }
     }
     return Promise.reject(error);

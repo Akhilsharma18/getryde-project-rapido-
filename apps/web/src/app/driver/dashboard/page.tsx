@@ -1,55 +1,65 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Wallet,
-  TrendingUp,
-  Clock,
-  Star,
-  MapPin,
-  ArrowRight,
-  Radio,
-  Percent,
-  CheckCircle2,
-  XCircle,
-} from "lucide-react";
+import { Star, ArrowRight, Radio, CheckCircle2, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+import { useAuthStore } from "@/store/auth-store";
+import { apiClient, getApiErrorMessage } from "@/services/api-client";
 
 export default function DriverDashboardPage() {
-  const [incomingRequest, setIncomingRequest] = useState<any>({
-    id: "REQ-7819",
-    pickup: "Indiranagar 100 Feet Rd (0.8 km away)",
-    destination: "Koramangala 4th Block (6.2 km total)",
-    vehicle: "Auto",
-    riderOffer: 140,
-    platformFeePercent: 15,
-    platformFeeAmount: 21,
-    driverPayout: 119,
-    riderName: "Neha K. (4.9★)",
-    expiresInSeconds: 28,
-  });
+  const router = useRouter();
+  const { user } = useAuthStore();
+  const [dashboard, setDashboard] = useState<any>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const [counterValue, setCounterValue] = useState(130);
-  const [showCounterInput, setShowCounterInput] = useState(false);
+  const loadDashboard = useCallback(async () => {
+    try {
+      const res = await apiClient.get("/driver/dashboard");
+      setDashboard(res.data?.data || null);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to load driver dashboard"));
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
-  const handleAcceptRequest = () => {
-    toast.success(`Accepted ride ${incomingRequest.id} for ₹${incomingRequest.driverPayout} payout!`);
-    setIncomingRequest(null);
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  const handleAcceptRequest = async (rideId: string) => {
+    try {
+      await apiClient.post(`/rides/${rideId}/accept`);
+      toast.success("Ride accepted! Opening Active Trip HUD...");
+      router.push("/driver/active-ride");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Could not accept ride"));
+    }
   };
 
-  const handleRejectRequest = () => {
-    toast.info("Ride request declined");
-    setIncomingRequest(null);
+  const profile = dashboard?.profile || {
+    availability: "OFFLINE",
+    totalRides: 0,
+    totalEarnings: 0,
+    avgRating: 0,
+    ratingsCount: 0,
   };
-
-  const handleSendCounter = () => {
-    toast.success(`Counter-offer of ₹${counterValue} sent to rider!`);
-    setShowCounterInput(false);
+  const metrics = dashboard?.metrics || {
+    todayNetEarnings: 0,
+    todayTripsCount: 0,
+    weeklyNetEarnings: 0,
+    availableForPayout: 0,
+    commissionPercent: 15,
   };
+  const activeVehicle = dashboard?.activeVehicle;
+  const documentsCount = dashboard?.documentsCount ?? 0;
+  const incomingRequests = dashboard?.incomingRequests || [];
+  const recentTrips = dashboard?.recentTrips || [];
 
   return (
     <div className="space-y-8">
@@ -57,175 +67,213 @@ export default function DriverDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-              Active Driver Session
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${
+                profile.availability === "ONLINE" ? "bg-emerald-500 animate-pulse" : "bg-gray-400"
+              }`}
+            />
+            <span className="text-xs font-bold uppercase tracking-wider text-gray-600">
+              {profile.availability === "ONLINE" ? "Online Driver Session" : "Currently Offline"}
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-[#111111] mt-1">
-            Rajesh Kumar (Auto • KA-03-AA-9988)
+            {user?.name || "Driver"}{" "}
+            {activeVehicle
+              ? `(${activeVehicle.category} • ${activeVehicle.plateNumber})`
+              : ""}
           </h1>
         </div>
 
         <Link href="/driver/active-ride">
           <Button variant="accent" size="md" className="font-bold">
-            View Live Route Map
+            Active Trip HUD
             <ArrowRight className="w-4 h-4 ml-1.5" />
           </Button>
         </Link>
       </div>
 
+      {/* Onboarding Checklist for Fresh Drivers */}
+      {!isLoading && (!activeVehicle || documentsCount === 0) && (
+        <Card className="rounded-3xl border-2 border-[#B9F227] bg-white p-6 space-y-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-[#111111] mt-0.5" />
+            <div>
+              <h3 className="text-base font-black text-[#111111]">
+                Complete Your Driver Onboarding
+              </h3>
+              <p className="text-xs text-gray-600 mt-0.5">
+                Before going online to accept rides, register your vehicle and upload your KYC
+                documents.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <Link
+              href="/driver/vehicle"
+              className="p-3.5 rounded-2xl bg-[#F5F6F7] hover:bg-gray-200 flex items-center justify-between"
+            >
+              <div>
+                <div className="font-bold text-[#111111]">1. Register Vehicle</div>
+                <div className="text-gray-500">
+                  {activeVehicle ? `${activeVehicle.plateNumber} saved` : "Not registered yet"}
+                </div>
+              </div>
+              <CheckCircle2
+                className={`w-4 h-4 ${activeVehicle ? "text-emerald-600" : "text-gray-300"}`}
+              />
+            </Link>
+            <Link
+              href="/driver/documents"
+              className="p-3.5 rounded-2xl bg-[#F5F6F7] hover:bg-gray-200 flex items-center justify-between"
+            >
+              <div>
+                <div className="font-bold text-[#111111]">2. Submit KYC Documents</div>
+                <div className="text-gray-500">
+                  {documentsCount > 0 ? `${documentsCount} document(s) uploaded` : "0 uploaded"}
+                </div>
+              </div>
+              <CheckCircle2
+                className={`w-4 h-4 ${documentsCount > 0 ? "text-emerald-600" : "text-gray-300"}`}
+              />
+            </Link>
+          </div>
+        </Card>
+      )}
+
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="rounded-2xl p-5 border-gray-200 bg-white">
           <div className="text-xs font-bold text-gray-500 uppercase">Today&apos;s Net Earnings</div>
-          <div className="text-3xl font-black text-[#111111] mt-2">₹1,840.00</div>
-          <div className="text-xs text-emerald-600 font-semibold mt-1">11 Completed Trips</div>
+          <div className="text-3xl font-black text-[#111111] mt-2">
+            ₹{metrics.todayNetEarnings.toFixed(2)}
+          </div>
+          <div className="text-xs text-gray-500 font-semibold mt-1">
+            {metrics.todayTripsCount} Completed Trips
+          </div>
         </Card>
 
         <Card className="rounded-2xl p-5 border-gray-200 bg-white">
           <div className="text-xs font-bold text-gray-500 uppercase">This Week&apos;s Total</div>
-          <div className="text-3xl font-black text-[#111111] mt-2">₹12,450.00</div>
-          <div className="text-xs text-gray-500 font-medium mt-1">100% Settled to Bank</div>
+          <div className="text-3xl font-black text-[#111111] mt-2">
+            ₹{metrics.weeklyNetEarnings.toFixed(2)}
+          </div>
+          <div className="text-xs text-gray-500 font-medium mt-1">
+            Available: ₹{metrics.availableForPayout.toFixed(2)}
+          </div>
         </Card>
 
         <Card className="rounded-2xl p-5 border-gray-200 bg-white">
           <div className="text-xs font-bold text-gray-500 uppercase">Driver Rating</div>
           <div className="text-3xl font-black text-amber-500 mt-2 flex items-center gap-1">
-            4.92 <Star className="w-6 h-6 fill-amber-500" />
+            {profile.avgRating > 0 ? profile.avgRating : "New"}{" "}
+            <Star className="w-6 h-6 fill-amber-500" />
           </div>
-          <div className="text-xs text-gray-500 font-medium mt-1">Based on 840 ratings</div>
+          <div className="text-xs text-gray-500 font-medium mt-1">
+            {profile.ratingsCount > 0
+              ? `Based on ${profile.ratingsCount} rating(s)`
+              : "No ratings yet"}
+          </div>
         </Card>
 
         <Card className="rounded-2xl p-5 border-gray-200 bg-white">
           <div className="text-xs font-bold text-gray-500 uppercase">Platform Commission</div>
-          <div className="text-3xl font-black text-[#111111] mt-2">15%</div>
+          <div className="text-3xl font-black text-[#111111] mt-2">
+            {metrics.commissionPercent}%
+          </div>
           <div className="text-xs text-emerald-600 font-semibold mt-1">Guaranteed Flat Rate</div>
         </Card>
       </div>
 
-      {/* Live Incoming Ride Request Card */}
-      {incomingRequest ? (
-        <Card className="rounded-3xl border-2 border-[#111111] bg-[#111111] text-white p-6 sm:p-8 space-y-6 shadow-2xl">
-          <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-[#B9F227] text-[#111111] flex items-center justify-center font-bold">
-                <Radio className="w-5 h-5 animate-pulse" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-white">Incoming Ride Request</h3>
-                <p className="text-xs text-gray-400">Rider: {incomingRequest.riderName}</p>
-              </div>
-            </div>
-            <Badge variant="accent">Expires in {incomingRequest.expiresInSeconds}s</Badge>
-          </div>
+      {/* Live Incoming Ride Requests */}
+      {incomingRequests.length > 0 ? (
+        <div className="space-y-4">
+          {incomingRequests.map((req: any) => {
+            const fare = req.finalFare || req.suggestedFare || 0;
+            const fee = req.platformFee ?? Number((fare * 0.15).toFixed(2));
+            const net = req.driverEarning ?? Number((fare - fee).toFixed(2));
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Route */}
-            <div className="space-y-3 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
-              <div className="flex items-start gap-3">
-                <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 mt-1.5 flex-shrink-0" />
-                <div>
-                  <div className="text-[11px] text-gray-400 uppercase font-semibold">Pickup</div>
-                  <div className="text-sm font-bold text-gray-100">{incomingRequest.pickup}</div>
+            return (
+              <Card
+                key={req.id}
+                className="rounded-3xl border-2 border-[#111111] bg-[#111111] text-white p-6 sm:p-8 space-y-6 shadow-2xl"
+              >
+                <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-[#B9F227] text-[#111111] flex items-center justify-center font-bold">
+                      <Radio className="w-5 h-5 animate-pulse" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-white">Incoming Ride Request</h3>
+                      <p className="text-xs text-gray-400">
+                        Rider: {req.rider?.name || "Passenger"} • {req.vehicleCategory}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="accent">{req.status}</Badge>
                 </div>
-              </div>
 
-              <div className="flex items-start gap-3">
-                <div className="w-2.5 h-2.5 rounded-full bg-red-500 mt-1.5 flex-shrink-0" />
-                <div>
-                  <div className="text-[11px] text-gray-400 uppercase font-semibold">Drop-off</div>
-                  <div className="text-sm font-bold text-gray-100">{incomingRequest.destination}</div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-3 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
+                    <div className="flex items-start gap-3">
+                      <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 mt-1.5 flex-shrink-0" />
+                      <div>
+                        <div className="text-[11px] text-gray-400 uppercase font-semibold">Pickup</div>
+                        <div className="text-sm font-bold text-gray-100">{req.pickupAddress}</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-3">
+                      <div className="w-2.5 h-2.5 rounded-full bg-red-500 mt-1.5 flex-shrink-0" />
+                      <div>
+                        <div className="text-[11px] text-gray-400 uppercase font-semibold">Drop-off</div>
+                        <div className="text-sm font-bold text-gray-100">{req.dropoffAddress}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
+                    <div className="flex justify-between text-xs text-gray-400">
+                      <span>Passenger Fare:</span>
+                      <span className="font-bold text-white">₹{fare}</span>
+                    </div>
+                    <div className="flex justify-between text-xs text-gray-400">
+                      <span>Platform Commission (15%):</span>
+                      <span>- ₹{fee}</span>
+                    </div>
+                    <div className="flex justify-between pt-2 border-t border-neutral-800 text-sm font-bold">
+                      <span className="text-[#B9F227]">Your Net Take-Home Payout:</span>
+                      <span className="text-2xl text-[#B9F227] font-black">₹{net}</span>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
 
-            {/* Earnings Breakdown */}
-            <div className="space-y-2 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
-              <div className="flex justify-between text-xs text-gray-400">
-                <span>Rider Proposed Fare:</span>
-                <span className="font-bold text-white">₹{incomingRequest.riderOffer}.00</span>
-              </div>
-              <div className="flex justify-between text-xs text-gray-400">
-                <span>Platform Commission (15%):</span>
-                <span>- ₹{incomingRequest.platformFeeAmount}.00</span>
-              </div>
-              <div className="flex justify-between pt-2 border-t border-neutral-800 text-sm font-bold">
-                <span className="text-[#B9F227]">Your Net Take-Home Payout:</span>
-                <span className="text-2xl text-[#B9F227] font-black">
-                  ₹{incomingRequest.driverPayout}.00
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Action Buttons */}
-          {showCounterInput ? (
-            <div className="p-4 bg-neutral-900 rounded-2xl space-y-3">
-              <label className="text-xs font-bold text-gray-300 uppercase">
-                Propose Counter-Offer to Rider (₹)
-              </label>
-              <div className="flex items-center gap-3">
-                <input
-                  type="number"
-                  value={counterValue}
-                  onChange={(e) => setCounterValue(Number(e.target.value))}
-                  className="w-full text-xl font-bold bg-neutral-800 text-white px-4 py-2 rounded-xl outline-none border border-neutral-700"
-                />
-                <Button onClick={handleSendCounter} variant="accent" size="md" className="font-bold">
-                  Send Counter
-                </Button>
                 <Button
-                  onClick={() => setShowCounterInput(false)}
-                  variant="outline"
-                  size="md"
-                  className="border-neutral-700 text-white"
+                  onClick={() => handleAcceptRequest(req.id)}
+                  variant="accent"
+                  size="lg"
+                  className="w-full font-bold shadow-lg"
                 >
-                  Cancel
+                  <CheckCircle2 className="w-5 h-5 mr-2" />
+                  Accept ₹{net}
                 </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Button
-                onClick={handleAcceptRequest}
-                variant="accent"
-                size="lg"
-                className="w-full font-bold shadow-lg"
-              >
-                <CheckCircle2 className="w-5 h-5 mr-2" />
-                Accept ₹{incomingRequest.driverPayout}
-              </Button>
-              <Button
-                onClick={() => setShowCounterInput(true)}
-                variant="outline"
-                size="lg"
-                className="border-neutral-700 text-white hover:bg-neutral-800"
-              >
-                <Percent className="w-4 h-4 mr-2" />
-                Counter-Offer
-              </Button>
-              <Button
-                onClick={handleRejectRequest}
-                variant="ghost"
-                size="lg"
-                className="text-red-400 hover:bg-red-950/40"
-              >
-                <XCircle className="w-5 h-5 mr-2" />
-                Decline
-              </Button>
-            </div>
-          )}
-        </Card>
+              </Card>
+            );
+          })}
+        </div>
       ) : (
         <Card className="rounded-3xl border-gray-200 p-8 text-center bg-white space-y-3">
-          <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
-            <Radio className="w-6 h-6 animate-pulse" />
+          <div className="w-12 h-12 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center mx-auto">
+            <Radio className="w-6 h-6" />
           </div>
-          <h3 className="text-lg font-bold text-[#111111]">Looking for nearby riders...</h3>
+          <h3 className="text-lg font-bold text-[#111111]">
+            {profile.availability === "ONLINE"
+              ? "No nearby ride requests yet"
+              : "Go Online to Receive Ride Requests"}
+          </h3>
           <p className="text-xs text-gray-500 max-w-sm mx-auto">
-            You are online and positioned in high-demand zone Koramangala. New requests will appear
-            instantly.
+            {profile.availability === "ONLINE"
+              ? "You are online. Real passenger ride requests will appear here as soon as they are created."
+              : "Toggle your availability switch in the sidebar once your vehicle is registered."}
           </p>
         </Card>
       )}
@@ -242,44 +290,34 @@ export default function DriverDashboardPage() {
           </Link>
         </div>
 
-        <div className="divide-y divide-gray-100 text-xs">
-          {[
-            {
-              id: "TRIP-401",
-              time: "12:15 PM",
-              route: "Indiranagar → Commercial Street (4.2 km)",
-              fare: "₹110",
-              net: "₹93.50",
-            },
-            {
-              id: "TRIP-400",
-              time: "11:20 AM",
-              route: "Domlur Flyover → MG Road (3.8 km)",
-              fare: "₹95",
-              net: "₹80.75",
-            },
-            {
-              id: "TRIP-399",
-              time: "10:05 AM",
-              route: "Koramangala 1st Block → HSR Layout (5.1 km)",
-              fare: "₹130",
-              net: "₹110.50",
-            },
-          ].map((item) => (
-            <div key={item.id} className="py-3 flex items-center justify-between">
-              <div>
-                <span className="font-bold text-[#111111]">{item.route}</span>
-                <div className="text-gray-400">
-                  {item.id} • {item.time}
+        {recentTrips.length === 0 ? (
+          <div className="py-8 text-center text-xs text-gray-500 bg-[#F5F6F7] rounded-2xl">
+            No completed trips yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-gray-100 text-xs">
+            {recentTrips.map((item: any) => (
+              <div key={item.id} className="py-3 flex items-center justify-between">
+                <div>
+                  <span className="font-bold text-[#111111]">
+                    {item.pickupAddress} → {item.dropoffAddress}
+                  </span>
+                  <div className="text-gray-400">
+                    {item.id.slice(0, 8)} • {new Date(item.createdAt).toLocaleString()}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="font-bold text-emerald-700">
+                    ₹{item.driverEarning || 0} Net
+                  </span>
+                  <div className="text-gray-400">
+                    Gross: ₹{item.finalFare || item.suggestedFare || 0}
+                  </div>
                 </div>
               </div>
-              <div className="text-right">
-                <span className="font-bold text-emerald-700">{item.net} Net</span>
-                <div className="text-gray-400">Gross: {item.fare}</div>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );

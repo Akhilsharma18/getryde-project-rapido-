@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { apiClient } from "@/services/api-client";
+import { useAuthStore } from "@/store/auth-store";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -28,35 +30,47 @@ import {
 
 export default function HomePage() {
   const router = useRouter();
+  const { isAuthenticated } = useAuthStore();
   const [pickup, setPickup] = useState("");
   const [destination, setDestination] = useState("");
   const [selectedVehicle, setSelectedVehicle] = useState<"BIKE" | "AUTO" | "CAR">("AUTO");
   const [isLocating, setIsLocating] = useState(false);
+  const [nearbyCount, setNearbyCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    apiClient
+      .get("/rides/nearby-drivers")
+      .then((res) => setNearbyCount(res.data?.data?.count ?? 0))
+      .catch(() => setNearbyCount(0));
+  }, []);
 
   const handleGetCurrentLocation = () => {
     setIsLocating(true);
     if ("geolocation" in navigator) {
       navigator.geolocation.getCurrentPosition(
-        () => {
-          setPickup("Current Location (Indiranagar, Bengaluru)");
+        (pos) => {
+          setPickup(`${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`);
           setIsLocating(false);
         },
         () => {
-          setPickup("Indiranagar 100 Feet Rd, Bengaluru");
+          setPickup("Current GPS Location");
           setIsLocating(false);
         }
       );
     } else {
-      setPickup("Indiranagar 100 Feet Rd, Bengaluru");
       setIsLocating(false);
     }
   };
 
   const handleSearchRide = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      router.push("/login");
+      return;
+    }
     const query = new URLSearchParams({
-      pickup: pickup || "Koramangala, Bengaluru",
-      destination: destination || "Indiranagar, Bengaluru",
+      ...(pickup ? { pickup } : {}),
+      ...(destination ? { destination } : {}),
       vehicle: selectedVehicle,
     });
     router.push(`/rider/book-ride?${query.toString()}`);
@@ -156,17 +170,24 @@ export default function HomePage() {
 
               {/* Action Buttons */}
               <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-1">
-                <Link href="/rider/book-ride" className="w-full sm:w-auto">
+                <Link href={isAuthenticated ? "/rider/book-ride" : "/register"} className="w-full sm:w-auto">
                   <Button variant="primary" size="lg" className="w-full sm:w-auto px-7 font-bold shadow-md">
-                    Book a Ride
+                    {isAuthenticated ? "Book a Ride" : "Get Started"}
                     <ArrowRight className="w-4 h-4 ml-2" />
                   </Button>
                 </Link>
-                <Link href="/driver/dashboard" className="w-full sm:w-auto">
+                <Link href="/register" className="w-full sm:w-auto">
                   <Button variant="outline" size="lg" className="w-full sm:w-auto border-gray-300 font-bold">
                     Become a Driver
                   </Button>
                 </Link>
+              </div>
+
+              {/* Honest Live Fleet Status */}
+              <div className="text-xs font-semibold text-gray-600">
+                {nearbyCount && nearbyCount > 0
+                  ? `${nearbyCount} verified driver${nearbyCount === 1 ? "" : "s"} currently online`
+                  : "No nearby drivers available yet."}
               </div>
 
               {/* Quick Trust Badges */}
@@ -357,8 +378,8 @@ export default function HomePage() {
                       <div className="w-14 h-14 rounded-2xl bg-[#F5F6F7] group-hover:bg-[#B9F227] flex items-center justify-center transition-colors">
                         <Icon className="w-7 h-7 text-[#111111]" />
                       </div>
-                      <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
-                        {v.eta} away
+                      <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2.5 py-1 rounded-full">
+                        {v.badge}
                       </span>
                     </div>
 
@@ -430,7 +451,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Negotiation Simulation UI Card */}
+            {/* Feature Preview Card */}
             <div className="lg:col-span-6">
               <div className="bg-[#111111] text-white p-6 sm:p-8 rounded-3xl shadow-xl space-y-4">
                 <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
@@ -439,43 +460,40 @@ export default function HomePage() {
                       <Percent className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="font-bold text-sm">Negotiation Window</div>
-                      <div className="text-xs text-gray-400">Ride #GR-4091 • Auto</div>
+                      <div className="font-bold text-sm">Negotiation Workflow</div>
+                      <div className="text-xs text-gray-400">Example Fare Guardrails • Auto</div>
                     </div>
                   </div>
-                  <Badge variant="accent">Offer Active</Badge>
+                  <Badge variant="accent">Illustration</Badge>
                 </div>
 
                 <div className="space-y-3">
                   <div className="bg-neutral-900 p-3.5 rounded-2xl flex items-center justify-between text-xs">
                     <div>
-                      <div className="text-gray-400">System Suggested Base</div>
-                      <div className="text-base font-bold text-gray-200">₹140</div>
+                      <div className="text-gray-400">Suggested Base Fare</div>
+                      <div className="text-base font-bold text-gray-200">Base + Distance Rate</div>
                     </div>
-                    <span className="text-gray-500">Distance: 5.4 km</span>
+                    <span className="text-gray-500">±30% Guardrail</span>
                   </div>
 
                   <div className="bg-neutral-800/90 p-4 rounded-2xl border-l-4 border-[#B9F227]">
-                    <div className="text-xs text-[#B9F227] font-bold">Rider Offer Submitted</div>
-                    <div className="text-2xl font-black text-white mt-0.5">₹120</div>
-                    <div className="text-[11px] text-gray-400 mt-0.5">Broadcasted to 4 nearby drivers</div>
+                    <div className="text-xs text-[#B9F227] font-bold">Step 1 • Rider Proposes Fair Offer</div>
+                    <div className="text-sm font-semibold text-white mt-1">
+                      Submit a custom fare directly within platform limits.
+                    </div>
                   </div>
 
                   <div className="bg-neutral-900 p-3.5 rounded-2xl flex items-center justify-between border border-neutral-700">
                     <div>
                       <div className="text-xs text-gray-300 font-semibold">
-                        Driver Ramesh K. (4.9★)
+                        Step 2 • Verified Driver Responds
                       </div>
                       <div className="text-xs text-emerald-400 font-bold">
-                        Accepted ₹120 offer!
+                        Drivers accept upfront or send a counter-offer
                       </div>
                     </div>
-                    <Badge variant="success">Confirmed</Badge>
+                    <Badge variant="success">2-Way Match</Badge>
                   </div>
-                </div>
-
-                <div className="text-center pt-1 text-[11px] text-gray-500">
-                  Mutual agreement reached in 18 seconds
                 </div>
               </div>
             </div>
@@ -490,9 +508,9 @@ export default function HomePage() {
             <div className="lg:col-span-6 order-2 lg:order-1">
               <div className="bg-[#F5F6F7] p-6 sm:p-8 rounded-3xl border border-gray-200 shadow-md space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-base sm:text-lg font-black text-[#111111]">Active Corridor Match</h4>
+                  <h4 className="text-base sm:text-lg font-black text-[#111111]">Corridor Matching Model</h4>
                   <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full">
-                    Max 8 min detour
+                    Detour cap enabled
                   </span>
                 </div>
 
@@ -500,45 +518,41 @@ export default function HomePage() {
                   <div className="p-3.5 rounded-2xl bg-white border border-gray-100 flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-emerald-500 text-white font-bold text-xs flex items-center justify-center">
-                        P1
+                        R1
                       </div>
                       <div>
-                        <div className="text-xs sm:text-sm font-bold text-[#111111]">Aarav (You)</div>
-                        <div className="text-[11px] text-gray-500">HSR Sector 2 → Whitefield</div>
+                        <div className="text-xs sm:text-sm font-bold text-[#111111]">Primary Rider</div>
+                        <div className="text-[11px] text-gray-500">Origin → Shared Corridor</div>
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-sm font-bold text-[#111111]">₹180</div>
-                      <div className="text-[11px] text-emerald-600 font-bold">Saved 35%</div>
+                      <div className="text-xs font-bold text-emerald-600">Split Fare</div>
                     </div>
                   </div>
 
                   <div className="p-3.5 rounded-2xl bg-white border border-gray-100 flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-blue-500 text-white font-bold text-xs flex items-center justify-center">
-                        P2
+                        R2
                       </div>
                       <div>
-                        <div className="text-xs sm:text-sm font-bold text-[#111111]">Priya S.</div>
-                        <div className="text-[11px] text-gray-500">Bellandur Gate → ITPL</div>
+                        <div className="text-xs sm:text-sm font-bold text-[#111111]">Co-Passenger</div>
+                        <div className="text-[11px] text-gray-500">Along the same route</div>
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-sm font-bold text-[#111111]">₹140</div>
-                      <div className="text-[11px] text-emerald-600 font-bold">Saved 30%</div>
+                      <div className="text-xs font-bold text-emerald-600">Save up to 30%</div>
                     </div>
                   </div>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-[#111111] text-white flex items-center justify-between">
                   <div>
-                    <div className="text-xs text-gray-400">Driver Total Payout</div>
-                    <div className="text-xl font-black text-[#B9F227]">₹320</div>
+                    <div className="text-xs text-gray-400">Driver Economics</div>
+                    <div className="text-sm font-black text-[#B9F227]">Higher Combined Payout</div>
                   </div>
                   <div className="text-xs text-gray-300 text-right">
-                    vs ₹220 solo trip
-                    <br />
-                    <span className="text-emerald-400 font-bold">+45% higher revenue</span>
+                    Only 15% flat fee
                   </div>
                 </div>
               </div>
@@ -631,45 +645,36 @@ export default function HomePage() {
               <div className="bg-[#111111] text-white p-6 sm:p-8 rounded-3xl shadow-xl space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-neutral-800">
                   <span className="text-xs font-bold text-[#B9F227] uppercase tracking-wider">
-                    New Incoming Request
+                    Transparent Payout Structure
                   </span>
-                  <span className="text-xs font-mono text-gray-400">Expires in 22s</span>
+                  <span className="text-xs font-mono text-gray-400">85% Driver Share</span>
                 </div>
 
                 <div className="space-y-2 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-gray-400">Rider Fare Offer:</span>
-                    <span className="text-xl font-black text-white">₹220.00</span>
+                    <span className="text-gray-400">Passenger Agreed Fare:</span>
+                    <span className="text-base font-black text-white">100% Visible</span>
                   </div>
                   <div className="flex items-center justify-between text-gray-400">
-                    <span>GETRYDE Platform Fee (15%):</span>
-                    <span>- ₹33.00</span>
+                    <span>GETRYDE Platform Commission:</span>
+                    <span>Flat 15%</span>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-neutral-800 text-sm font-bold">
-                    <span className="text-[#B9F227]">Your Net Payout:</span>
-                    <span className="text-xl text-[#B9F227]">₹187.00</span>
+                    <span className="text-[#B9F227]">Your Net Take-Home:</span>
+                    <span className="text-lg text-[#B9F227]">85% Guaranteed</span>
                   </div>
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-neutral-900 text-xs space-y-2">
-                  <div className="flex items-center gap-2 text-gray-300">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    <span>Pickup: Koramangala 4th Block (1.2 km away)</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-gray-300">
-                    <span className="w-2 h-2 rounded-full bg-red-500" />
-                    <span>Drop-off: Indiranagar Metro (6.8 km total)</span>
-                  </div>
+                <div className="p-3.5 rounded-2xl bg-neutral-900 text-xs text-gray-300 leading-relaxed">
+                  Every incoming ride request clearly displays exact pickup, destination, gross fare,
+                  and your net payout before you accept.
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 pt-1">
-                  <Button variant="outline" size="sm" className="border-neutral-700 text-white hover:bg-neutral-800">
-                    Decline
+                <Link href="/register" className="block pt-1">
+                  <Button variant="accent" size="sm" className="w-full font-bold">
+                    Register as a Driver
                   </Button>
-                  <Button variant="accent" size="sm" className="font-bold">
-                    Accept ₹187.00
-                  </Button>
-                </div>
+                </Link>
               </div>
             </div>
           </div>
@@ -729,19 +734,19 @@ export default function HomePage() {
                 <div className="space-y-3 text-xs sm:text-sm">
                   <div className="flex justify-end">
                     <div className="bg-neutral-800 text-gray-200 px-3.5 py-2.5 rounded-2xl rounded-tr-none max-w-xs sm:max-w-sm">
-                      Which is cheaper to reach Majestic Station right now, Bike or Auto?
+                      Which is cheaper for a short city trip, Bike or Auto?
                     </div>
                   </div>
 
                   <div className="flex justify-start">
                     <div className="bg-[#111111] border border-neutral-700 text-gray-200 px-3.5 py-3 rounded-2xl rounded-tl-none max-w-sm sm:max-w-md space-y-1.5">
-                      <p>Based on live traffic from your location (7.2 km):</p>
+                      <p>I query live platform pricing rules for your route:</p>
                       <ul className="text-xs space-y-1 text-gray-300">
-                        <li>⚡ <strong>Bike:</strong> ₹65 • ETA 18 mins (Cheapest)</li>
-                        <li>🛺 <strong>Auto:</strong> ₹115 • ETA 28 mins</li>
+                        <li>⚡ <strong>Bike:</strong> Lowest per-km rate for solo riders</li>
+                        <li>🛺 <strong>Auto:</strong> Balanced fare for up to 3 passengers</li>
                       </ul>
                       <p className="text-xs text-[#B9F227]">
-                        Would you like me to prepare a Bike booking for ₹65?
+                        Sign in to ask about your routes or trip history.
                       </p>
                     </div>
                   </div>

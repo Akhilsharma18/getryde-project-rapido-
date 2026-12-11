@@ -3,44 +3,74 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Phone, ArrowRight, ShieldCheck, Car, User, Shield } from "lucide-react";
+import { ArrowRight, Car, User, Shield, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
-import { apiClient } from "@/services/api-client";
+import { apiClient, getApiErrorMessage } from "@/services/api-client";
+import { useAuthStore } from "@/store/auth-store";
 import { UserRole } from "@getryde/shared";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [phone, setPhone] = useState("");
+  const login = useAuthStore((state) => state.login);
+
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole>(UserRole.RIDER);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSendOtp = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phone || phone.length < 10) {
-      toast.error("Please enter a valid 10-digit mobile number");
+    setErrorMsg(null);
+
+    const trimmedId = identifier.trim();
+    if (!trimmedId) {
+      const msg = "Please enter your registered mobile number or email";
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (!password) {
+      const msg = "Please enter your password";
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
 
     setIsLoading(true);
     try {
-      // In development or when API is reachable, request OTP
-      await apiClient.post("/auth/send-otp", {
-        phone: phone.startsWith("+91") ? phone : `+91${phone}`,
+      const res = await apiClient.post("/auth/login", {
+        identifier: trimmedId,
+        password,
         role,
-      }).catch(() => {
-        // Fallback for demo/dev mode if backend is not yet started
-        console.log("Using local simulated OTP");
       });
 
-      toast.success("OTP sent successfully to " + phone);
-      // Navigate to verify OTP page with query params
-      router.push(`/verify-otp?phone=${encodeURIComponent(phone)}&role=${role}`);
+      const payload = res.data?.data;
+      if (!payload?.user || !payload?.accessToken) {
+        throw new Error("Invalid login response from server");
+      }
+
+      login(payload.user, payload.accessToken, payload.refreshToken);
+      toast.success(`Signed in as ${payload.user.name || payload.user.phone}`);
+
+      if (payload.user.role === UserRole.DRIVER) {
+        router.push("/driver/dashboard");
+      } else if (
+        payload.user.role === UserRole.ADMIN ||
+        payload.user.role === UserRole.SUPER_ADMIN
+      ) {
+        router.push("/admin/dashboard");
+      } else {
+        router.push("/rider/dashboard");
+      }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Failed to send OTP");
+      const msg = getApiErrorMessage(err, "Login failed. Check your credentials.");
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setIsLoading(false);
     }
@@ -51,7 +81,7 @@ export default function LoginPage() {
       <div className="text-center space-y-2 mb-6">
         <h2 className="text-2xl font-black text-[#111111]">Welcome Back</h2>
         <p className="text-xs text-gray-500">
-          Enter your mobile number to receive a secure one-time passcode.
+          Sign in with your registered mobile number or email and password.
         </p>
       </div>
 
@@ -95,25 +125,30 @@ export default function LoginPage() {
         </button>
       </div>
 
-      <form onSubmit={handleSendOtp} className="space-y-5">
-        <div>
-          <label className="block text-xs font-bold text-gray-700 tracking-wide uppercase mb-1.5">
-            Mobile Number
-          </label>
-          <div className="flex gap-2">
-            <span className="inline-flex items-center px-3 rounded-xl border border-gray-200 bg-[#F5F6F7] text-gray-600 text-sm font-semibold">
-              +91
-            </span>
-            <input
-              type="tel"
-              maxLength={10}
-              placeholder="9876543210"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-              className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold tracking-wider text-[#111111] focus:border-[#111111] focus:ring-2 focus:ring-[#B9F227]/40 outline-none"
-            />
-          </div>
+      {errorMsg && (
+        <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          <span>{errorMsg}</span>
         </div>
+      )}
+
+      <form onSubmit={handleLogin} className="space-y-4">
+        <Input
+          label="Mobile Number or Email"
+          placeholder="10-digit phone or you@example.com"
+          required
+          value={identifier}
+          onChange={(e) => setIdentifier(e.target.value)}
+        />
+
+        <Input
+          label="Password"
+          type="password"
+          placeholder="Enter your password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
 
         <Button
           type="submit"
@@ -122,7 +157,7 @@ export default function LoginPage() {
           className="w-full font-bold shadow-md"
           isLoading={isLoading}
         >
-          Get OTP
+          Sign In
           <ArrowRight className="w-4 h-4 ml-2" />
         </Button>
       </form>

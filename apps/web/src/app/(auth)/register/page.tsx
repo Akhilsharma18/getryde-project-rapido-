@@ -6,45 +6,87 @@ import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { ArrowRight, User, Car } from "lucide-react";
+import { ArrowRight, User, Car, AlertCircle, Lock } from "lucide-react";
 import { toast } from "sonner";
-import { apiClient } from "@/services/api-client";
+import { apiClient, getApiErrorMessage } from "@/services/api-client";
+import { useAuthStore } from "@/store/auth-store";
 import { UserRole } from "@getryde/shared";
 
 export default function RegisterPage() {
   const router = useRouter();
+  const login = useAuthStore((state) => state.login);
+
   const [role, setRole] = useState<UserRole>(UserRole.RIDER);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || name.length < 2) {
-      toast.error("Please enter your full name");
+    setErrorMsg(null);
+
+    const trimmedName = name.trim();
+    const cleanedPhone = phone.replace(/\D/g, "");
+
+    if (trimmedName.length < 2) {
+      const msg = "Please enter your full name (at least 2 characters)";
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
-    if (!phone || phone.length < 10) {
-      toast.error("Please enter a valid 10-digit mobile number");
+
+    if (cleanedPhone.length !== 10) {
+      const msg = "Please enter a valid 10-digit mobile number";
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (password.length < 6) {
+      const msg = "Password must be at least 6 characters long";
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      const msg = "Passwords do not match";
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
 
     setIsLoading(true);
     try {
-      await apiClient.post("/auth/register", {
-        name,
-        email: email || undefined,
-        phone: phone.startsWith("+91") ? phone : `+91${phone}`,
+      const res = await apiClient.post("/auth/register", {
+        name: trimmedName,
+        email: email.trim() ? email.trim() : undefined,
+        phone: `+91${cleanedPhone}`,
+        password,
         role,
-      }).catch(() => {
-        // demo fallback
       });
 
-      toast.success("Account details saved! Please verify your phone number.");
-      router.push(`/verify-otp?phone=${encodeURIComponent(phone)}&role=${role}`);
+      const payload = res.data?.data;
+      if (!payload?.user || !payload?.accessToken) {
+        throw new Error("Invalid registration response from server");
+      }
+
+      login(payload.user, payload.accessToken, payload.refreshToken);
+      toast.success(`Welcome to GETRYDE, ${payload.user.name}!`);
+
+      if (payload.user.role === UserRole.DRIVER) {
+        router.push("/driver/dashboard");
+      } else {
+        router.push("/rider/dashboard");
+      }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Registration failed");
+      const msg = getApiErrorMessage(err, "Registration failed");
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setIsLoading(false);
     }
@@ -53,9 +95,9 @@ export default function RegisterPage() {
   return (
     <Card className="rounded-3xl border border-gray-200 shadow-xl bg-white p-6 sm:p-8">
       <div className="text-center space-y-2 mb-6">
-        <h2 className="text-2xl font-black text-[#111111]">Join GETRYDE</h2>
+        <h2 className="text-2xl font-black text-[#111111]">Create Account</h2>
         <p className="text-xs text-gray-500">
-          Sign up to experience transparent, fast, and reliable city rides.
+          Register as a Rider or Driver with your own private account.
         </p>
       </div>
 
@@ -87,10 +129,17 @@ export default function RegisterPage() {
         </button>
       </div>
 
+      {errorMsg && (
+        <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
       <form onSubmit={handleRegister} className="space-y-4">
         <Input
           label="Full Name"
-          placeholder="e.g. Ananya Roy"
+          placeholder="Enter your full name"
           required
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -107,7 +156,7 @@ export default function RegisterPage() {
             <input
               type="tel"
               maxLength={10}
-              placeholder="9876543210"
+              placeholder="10-digit mobile number"
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
@@ -119,9 +168,27 @@ export default function RegisterPage() {
         <Input
           label="Email Address (Optional)"
           type="email"
-          placeholder="e.g. ananya@example.com"
+          placeholder="you@example.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+        />
+
+        <Input
+          label="Password"
+          type="password"
+          placeholder="At least 6 characters"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+
+        <Input
+          label="Confirm Password"
+          type="password"
+          placeholder="Re-enter your password"
+          required
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
         />
 
         <div className="pt-2">
@@ -132,7 +199,7 @@ export default function RegisterPage() {
             className="w-full font-bold shadow-md"
             isLoading={isLoading}
           >
-            Continue to Verification
+            Create {role === UserRole.DRIVER ? "Driver" : "Rider"} Account
             <ArrowRight className="w-4 h-4 ml-2" />
           </Button>
         </div>

@@ -2,6 +2,8 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { DatabaseModule } from "./database/database.module";
 import { AuthModule } from "./modules/auth/auth.module";
+import { RiderModule } from "./modules/rider/rider.module";
+import { DriverModule } from "./modules/driver/driver.module";
 import { RidesModule } from "./modules/rides/rides.module";
 import { OffersModule } from "./modules/offers/offers.module";
 import { PoolingModule } from "./modules/pooling/pooling.module";
@@ -15,6 +17,8 @@ import { EventsGateway } from "./gateways/events.gateway";
     ConfigModule.forRoot({ isGlobal: true }),
     DatabaseModule,
     AuthModule,
+    RiderModule,
+    DriverModule,
     RidesModule,
     OffersModule,
     PoolingModule,

@@ -6,52 +6,122 @@ import { VehicleCategory } from "@getryde/shared";
 export class AssistantService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Tool: Fetch verified live platform pricing
-  async getLivePricing(pickup: string, dropoff: string) {
-    const estimatedKm = 6.8;
+  async getHistory(userId: string) {
+    const messages = await this.prisma.assistantMessage.findMany({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+      take: 50,
+    });
+    return { success: true, data: messages };
+  }
+
+  async clearHistory(userId: string) {
+    await this.prisma.assistantMessage.deleteMany({ where: { userId } });
+    return { success: true };
+  }
+
+  async getLivePricing() {
+    const rules = await this.prisma.pricingRule.findMany({
+      where: { isActive: true },
+    });
+
+    const getFareFor = (cat: VehicleCategory, distKm: number) => {
+      const rule = rules.find((r) => r.vehicleCategory === cat);
+      if (rule) {
+        return Math.round(Math.max(rule.minimumFare, rule.baseFare + distKm * rule.perKmRate));
+      }
+      if (cat === VehicleCategory.BIKE) return Math.round(30 + distKm * 9);
+      if (cat === VehicleCategory.CAR) return Math.round(80 + distKm * 22);
+      return Math.round(40 + distKm * 15);
+    };
+
+    const sampleKm = 6;
     return {
-      distanceKm: estimatedKm,
+      distanceKm: sampleKm,
       fares: [
-        { vehicle: VehicleCategory.BIKE, fare: 65, durationMins: 18, isCheapest: true },
-        { vehicle: VehicleCategory.AUTO, fare: 115, durationMins: 25, isPopular: true },
-        { vehicle: VehicleCategory.CAR, fare: 195, durationMins: 28 },
+        { vehicle: VehicleCategory.BIKE, fare: getFareFor(VehicleCategory.BIKE, sampleKm), durationMins: 16 },
+        { vehicle: VehicleCategory.AUTO, fare: getFareFor(VehicleCategory.AUTO, sampleKm), durationMins: 22 },
+        { vehicle: VehicleCategory.CAR, fare: getFareFor(VehicleCategory.CAR, sampleKm), durationMins: 25 },
       ],
-      poolingAvailable: true,
-      poolingFare: 75,
     };
   }
 
-  // Natural Language Chat Processor
   async processQuery(query: string, userId: string) {
-    const lower = query.toLowerCase();
+    const trimmed = (query || "").trim();
+    const lower = trimmed.toLowerCase();
 
-    if (lower.includes("station") || lower.includes("cheaper") || lower.includes("fare") || lower.includes("price")) {
-      const liveData = await this.getLivePricing("Indiranagar", "Railway Station");
-      return {
-        reply:
-          `Based on verified platform data (distance: ${liveData.distanceKm} km):\n\n` +
-          `• 🏍️ **Bike:** ₹65 (~18 mins) — Cheapest & Fastest\n` +
-          `• 🛺 **Auto:** ₹115 (~25 mins)\n` +
-          `• 🚗 **Car:** ₹195 (~28 mins)\n\n` +
-          `Would you like me to prepare a booking for Bike at ₹65?`,
-        suggestedAction: {
-          type: "CONFIRM_BOOKING",
-          vehicle: "BIKE",
-          fare: 65,
-        },
-      };
+    if (trimmed) {
+      await this.prisma.assistantMessage.create({
+        data: { userId, sender: "user", text: trimmed },
+      });
     }
 
-    if (lower.includes("pool") || lower.includes("pooling")) {
-      return {
-        reply:
-          "GETRYDE Smart Pooling matches you with verified co-passengers travelling along the same corridor with a maximum 10-minute detour limit. You save up to 40% on your fare compared to a solo ride.",
+    let reply = "";
+    let actionCard: any = null;
+
+    if (lower.includes("last trip") || lower.includes("history") || lower.includes("my ride")) {
+      const lastRide = await this.prisma.ride.findFirst({
+        where: { riderId: userId },
+        include: { driver: { select: { name: true } } },
+        orderBy: { createdAt: "desc" },
+      });
+
+      if (!lastRide) {
+        reply =
+          "You have not booked any rides on your account yet. Tell me your pickup and drop-off addresses whenever you are ready to book your first trip!";
+      } else {
+        const fare = lastRide.finalFare || lastRide.suggestedFare || 0;
+        const driverPart = lastRide.driver?.name ? ` Driver: ${lastRide.driver.name}.` : "";
+        reply = `Your most recent ride (${lastRide.status}): ${lastRide.vehicleCategory} from ${lastRide.pickupAddress} to ${lastRide.dropoffAddress}. Fare: ₹${fare}.${driverPart}`;
+        actionCard = { type: "HISTORY", data: { id: lastRide.id, fare: `₹${fare}` } };
+      }
+    } else if (lower.includes("pool") || lower.includes("pooling") || lower.includes("share")) {
+      const openPools = await this.prisma.poolingGroup.count({ where: { status: "OPEN" } });
+      reply =
+        `GETRYDE Smart Pooling pairs verified co-passengers along matching corridors so you save ~30% on fares. ` +
+        (openPools > 0
+          ? `There ${openPools === 1 ? "is" : "are"} currently ${openPools} open pooling corridor(s) available.`
+          : `There are no open pools at the moment, so you can create a new pool from the Pooling page.`);
+    } else if (lower.includes("fare") || lower.includes("price") || lower.includes("cheaper") || lower.includes("rate")) {
+      const liveData = await this.getLivePricing();
+      const bike = liveData.fares.find((f) => f.vehicle === VehicleCategory.BIKE)!;
+      const auto = liveData.fares.find((f) => f.vehicle === VehicleCategory.AUTO)!;
+      const car = liveData.fares.find((f) => f.vehicle === VehicleCategory.CAR)!;
+      reply =
+        `Based on active platform pricing rules (sample ${liveData.distanceKm} km trip):\n\n` +
+        `• Bike: ~₹${bike.fare} (~${bike.durationMins} mins) — Lowest cost\n` +
+        `• Auto: ~₹${auto.fare} (~${auto.durationMins} mins)\n` +
+        `• Car: ~₹${car.fare} (~${car.durationMins} mins)\n\n` +
+        `Bike is the cheapest option. Ready to head to the booking console?`;
+      actionCard = {
+        type: "ESTIMATE",
+        data: { cheapest: `Bike (~₹${bike.fare})` },
       };
+    } else if (lower.includes("book")) {
+      reply = "I can open the booking console for you so you can enter your exact pickup and destination.";
+      actionCard = {
+        type: "CONFIRM_BOOKING",
+        data: { vehicle: "BIKE" },
+      };
+    } else {
+      reply =
+        "I can help you check current Bike, Auto, and Car pricing rules, inspect your own trip history, or explain Smart Ride Pooling. What would you like to check?";
     }
+
+    const savedReply = await this.prisma.assistantMessage.create({
+      data: {
+        userId,
+        sender: "assistant",
+        text: reply,
+        actionCard: actionCard || undefined,
+      },
+    });
 
     return {
-      reply:
-        "I can help you compare fares between Bike, Auto, and Car, explain smart ride pooling, or prepare your booking. Where would you like to travel?",
+      success: true,
+      data: savedReply,
+      reply,
+      actionCard,
     };
   }
 }

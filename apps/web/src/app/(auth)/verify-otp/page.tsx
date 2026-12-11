@@ -1,19 +1,20 @@
 "use client";
 
 import React, { useState, useEffect, Suspense } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/auth-store";
-import { apiClient } from "@/services/api-client";
+import { apiClient, getApiErrorMessage } from "@/services/api-client";
 import { UserRole } from "@getryde/shared";
 import { CheckCircle2, RotateCcw } from "lucide-react";
 
 function VerifyOtpContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const phone = searchParams.get("phone") || "9876543210";
+  const phone = searchParams.get("phone") || "";
   const roleParam = (searchParams.get("role") as UserRole) || UserRole.RIDER;
 
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
@@ -28,6 +29,22 @@ function VerifyOtpContent() {
     }
   }, [countdown]);
 
+  if (!phone) {
+    return (
+      <Card className="rounded-3xl border border-gray-200 shadow-xl bg-white p-6 sm:p-8 text-center space-y-4">
+        <h2 className="text-xl font-black text-[#111111]">Verification Required</h2>
+        <p className="text-xs text-gray-500">
+          Please sign in or register your account to continue.
+        </p>
+        <Link href="/login">
+          <Button variant="accent" size="md" className="w-full font-bold">
+            Go to Login
+          </Button>
+        </Link>
+      </Card>
+    );
+  }
+
   const handleOtpChange = (val: string, index: number) => {
     if (val.length > 1) {
       val = val[val.length - 1];
@@ -36,7 +53,6 @@ function VerifyOtpContent() {
     newOtp[index] = val;
     setOtp(newOtp);
 
-    // auto focus next input
     if (val && index < 5) {
       const nextInput = document.getElementById(`otp-input-${index + 1}`);
       nextInput?.focus();
@@ -60,46 +76,47 @@ function VerifyOtpContent() {
 
     setIsLoading(true);
     try {
-      let authUser = {
-        id: "usr-" + Math.random().toString(36).substring(2, 9),
-        phone: phone.startsWith("+91") ? phone : `+91${phone}`,
-        name: roleParam === UserRole.DRIVER ? "Rajesh Kumar" : "Aarav Sharma",
-        email: `${phone}@example.com`,
+      const res = await apiClient.post("/auth/verify-otp", {
+        phone: phone.startsWith("+") ? phone : `+91${phone}`,
+        code,
         role: roleParam,
-      };
-      let token = "jwt_mock_token_" + Date.now();
-      let refreshToken = "jwt_mock_refresh_" + Date.now();
+      });
 
-      try {
-        const res = await apiClient.post("/auth/verify-otp", {
-          phone: phone.startsWith("+91") ? phone : `+91${phone}`,
-          code,
-          role: roleParam,
-        });
-        if (res.data?.data) {
-          authUser = res.data.data.user;
-          token = res.data.data.accessToken;
-          refreshToken = res.data.data.refreshToken;
-        }
-      } catch (apiErr) {
-        // Fallback for seamless demo experience
-        console.log("Mocking OTP verification for demo");
+      const payload = res.data?.data;
+      if (!payload?.user || !payload?.accessToken) {
+        throw new Error("Verification failed");
       }
 
-      login(authUser, token, refreshToken);
-      toast.success("Successfully logged in!");
+      login(payload.user, payload.accessToken, payload.refreshToken);
+      toast.success("Successfully verified and logged in!");
 
-      if (roleParam === UserRole.DRIVER) {
+      if (payload.user.role === UserRole.DRIVER) {
         router.push("/driver/dashboard");
-      } else if (roleParam === UserRole.ADMIN || roleParam === UserRole.SUPER_ADMIN) {
+      } else if (
+        payload.user.role === UserRole.ADMIN ||
+        payload.user.role === UserRole.SUPER_ADMIN
+      ) {
         router.push("/admin/dashboard");
       } else {
         router.push("/rider/dashboard");
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Invalid OTP code");
+      toast.error(getApiErrorMessage(err, "Invalid or expired OTP code"));
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    try {
+      await apiClient.post("/auth/send-otp", {
+        phone: phone.startsWith("+") ? phone : `+91${phone}`,
+        role: roleParam,
+      });
+      setCountdown(60);
+      toast.success("New OTP sent");
+    } catch (err: any) {
+      toast.error(getApiErrorMessage(err, "Failed to resend OTP"));
     }
   };
 
@@ -109,7 +126,7 @@ function VerifyOtpContent() {
         <h2 className="text-2xl font-black text-[#111111]">Verify Phone</h2>
         <p className="text-xs text-gray-500">
           Enter the 6-digit code sent to{" "}
-          <span className="font-bold text-[#111111]">+91 {phone}</span>
+          <span className="font-bold text-[#111111]">{phone}</span>
         </p>
       </div>
 
@@ -138,10 +155,7 @@ function VerifyOtpContent() {
           ) : (
             <button
               type="button"
-              onClick={() => {
-                setCountdown(60);
-                toast.success("New OTP sent to +91 " + phone);
-              }}
+              onClick={handleResend}
               className="text-xs font-bold text-[#111111] hover:underline inline-flex items-center gap-1"
             >
               <RotateCcw className="w-3 h-3" />

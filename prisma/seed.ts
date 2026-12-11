@@ -1,11 +1,14 @@
-import { PrismaClient, UserRole, VehicleCategory } from "@prisma/client";
+import { PrismaClient, VehicleCategory } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
-async function main() {
-  console.log("Seeding GETRYDE initial database...");
+const LEGACY_DEMO_PHONES = ["+919876543210", "+919845012345", "+919999900000"];
+const LEGACY_DEMO_EMAILS = ["aarav@example.com", "rajesh.driver@example.com", "admin@getryde.in"];
 
-  // 1. Initial Pricing Rules
+async function main() {
+  console.log("Initializing GETRYDE platform configuration...");
+
+  // 1. Ensure baseline Pricing Rules exist (platform config only)
   const categories = [
     {
       vehicleCategory: VehicleCategory.BIKE,
@@ -36,88 +39,52 @@ async function main() {
   for (const cat of categories) {
     await prisma.pricingRule.upsert({
       where: { vehicleCategory: cat.vehicleCategory },
-      update: cat,
+      update: {},
       create: cat,
     });
   }
 
-  // 2. Platform Commission (15% flat)
-  await prisma.platformCommission.createMany({
-    data: [
-      { percentage: 15, flatFee: 0, isActive: true },
-    ],
-    skipDuplicates: true,
+  // 2. Ensure default Platform Commission (15% flat) exists
+  const existingCommission = await prisma.platformCommission.findFirst({
+    where: { isActive: true },
   });
+  if (!existingCommission) {
+    await prisma.platformCommission.create({
+      data: { percentage: 15, flatFee: 0, isActive: true },
+    });
+  }
 
-  // 3. Demo Admin User
-  await prisma.user.upsert({
-    where: { phone: "+919999900000" },
-    update: {},
-    create: {
-      phone: "+919999900000",
-      name: "GETRYDE Platform Administrator",
-      email: "admin@getryde.in",
-      role: UserRole.SUPER_ADMIN,
-      isVerified: true,
+  // 3. Clean up only legacy hardcoded demo identities without affecting real users
+  const demoUsers = await prisma.user.findMany({
+    where: {
+      OR: [
+        { phone: { in: LEGACY_DEMO_PHONES } },
+        { email: { in: LEGACY_DEMO_EMAILS } },
+      ],
     },
+    select: { id: true, phone: true },
   });
 
-  // 4. Demo Rider User
-  await prisma.user.upsert({
-    where: { phone: "+919876543210" },
-    update: {},
-    create: {
-      phone: "+919876543210",
-      name: "Aarav Sharma",
-      email: "aarav@example.com",
-      role: UserRole.RIDER,
-      isVerified: true,
-      riderProfile: {
-        create: {
-          preferredVehicle: VehicleCategory.AUTO,
-          totalRides: 28,
-          avgRating: 4.9,
-        },
+  if (demoUsers.length > 0) {
+    const demoUserIds = demoUsers.map((u) => u.id);
+    await prisma.ride.deleteMany({
+      where: {
+        OR: [{ riderId: { in: demoUserIds } }, { driverId: { in: demoUserIds } }],
       },
-    },
-  });
+    });
+    await prisma.payment.deleteMany({
+      where: { userId: { in: demoUserIds } },
+    });
+    await prisma.scheduledRide.deleteMany({
+      where: { userId: { in: demoUserIds } },
+    });
+    await prisma.user.deleteMany({
+      where: { id: { in: demoUserIds } },
+    });
+    console.log(`Removed ${demoUsers.length} legacy demo account(s).`);
+  }
 
-  // 5. Demo Driver User
-  await prisma.user.upsert({
-    where: { phone: "+919845012345" },
-    update: {},
-    create: {
-      phone: "+919845012345",
-      name: "Rajesh Kumar",
-      email: "rajesh.driver@example.com",
-      role: UserRole.DRIVER,
-      isVerified: true,
-      driverProfile: {
-        create: {
-          status: "APPROVED",
-          availability: "ONLINE",
-          licenseNumber: "KA0320180004921",
-          totalRides: 840,
-          avgRating: 4.92,
-          vehicles: {
-            create: {
-              category: VehicleCategory.AUTO,
-              make: "Bajaj",
-              model: "Compact RE 4S",
-              year: 2023,
-              color: "Yellow / Green",
-              plateNumber: "KA-03-AA-9988",
-              status: "APPROVED",
-              isActive: true,
-              seatingCapacity: 3,
-            },
-          },
-        },
-      },
-    },
-  });
-
-  console.log("✅ Seed completed successfully!");
+  console.log("GETRYDE platform initialization complete (zero demo users created).");
 }
 
 main()

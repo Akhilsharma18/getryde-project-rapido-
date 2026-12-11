@@ -1,12 +1,10 @@
 generator client {
-  provider        = "prisma-client-js"
-  previewFeatures = ["postgresqlExtensions"]
+  provider = "prisma-client-js"
 }
 
 datasource db {
-  provider   = "postgresql"
-  url        = env("DATABASE_URL")
-  extensions = [postgis]
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 enum UserRole {
@@ -152,37 +150,40 @@ enum TicketPriority {
 }
 
 model User {
-  id          String     @id @default(uuid())
-  phone       String     @unique
-  email       String?    @unique
-  name        String?
-  avatarUrl   String?
-  role        UserRole   @default(RIDER)
-  status      UserStatus @default(ACTIVE)
-  isVerified  Boolean    @default(false)
-  lastLoginAt DateTime?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  id           String     @id @default(uuid())
+  phone        String     @unique
+  email        String?    @unique
+  passwordHash String?
+  name         String?
+  avatarUrl    String?
+  role         UserRole   @default(RIDER)
+  status       UserStatus @default(ACTIVE)
+  isVerified   Boolean    @default(false)
+  lastLoginAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
 
   riderProfile      RiderProfile?
   driverProfile     DriverProfile?
-  rides             Ride[]           @relation("RiderRides")
-  driverRides       Ride[]           @relation("DriverRides")
+  rides             Ride[]             @relation("RiderRides")
+  driverRides       Ride[]             @relation("DriverRides")
   payments          Payment[]
-  ratings           Rating[]         @relation("RaterRatings")
-  receivedRatings   Rating[]         @relation("RatedRatings")
-  reviews           Review[]         @relation("ReviewerReviews")
-  receivedReviews   Review[]         @relation("ReviewedReviews")
+  ratings           Rating[]           @relation("RaterRatings")
+  receivedRatings   Rating[]           @relation("RatedRatings")
+  reviews           Review[]           @relation("ReviewerReviews")
+  receivedReviews   Review[]           @relation("ReviewedReviews")
   notifications     Notification[]
   supportTickets    SupportTicket[]
-  complaints        Complaint[]      @relation("ComplainantComplaints")
-  complaintsAbout   Complaint[]      @relation("ComplaintAbout")
+  complaints        Complaint[]        @relation("ComplainantComplaints")
+  complaintsAbout   Complaint[]        @relation("ComplaintAbout")
   emergencyContacts EmergencyContact[]
   auditLogs         AuditLog[]
   scheduledRides    ScheduledRide[]
   refreshTokens     RefreshToken[]
   otpCodes          OtpCode[]
   savedLocations    SavedLocation[]
+  rideMessages      RideMessage[]
+  assistantMessages AssistantMessage[]
 
   @@index([phone])
   @@index([role])
@@ -224,6 +225,7 @@ model RiderProfile {
   preferredVehicle VehicleCategory?
   totalRides       Int             @default(0)
   totalSpent       Float           @default(0)
+  walletBalance    Float           @default(0)
   avgRating        Float           @default(0)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
@@ -255,6 +257,7 @@ model DriverProfile {
   vehicles        Vehicle[]
   driverLocations DriverLocation[]
   earnings        Earning[]
+  payouts         DriverPayout[]
 
   @@index([status])
   @@index([availability])
@@ -366,6 +369,7 @@ model Ride {
   isPooling    Boolean @default(false)
   isScheduled  Boolean @default(false)
   isNegotiated Boolean @default(false)
+  startOtp     String?
 
   requestedAt        DateTime  @default(now())
   assignedAt         DateTime?
@@ -385,6 +389,7 @@ model Ride {
   ratings      Rating[]
   reviews      Review[]
   rideEvents   RideEvent[]
+  messages     RideMessage[]
   poolingGroup PoolingGroup?
 
   @@index([riderId])
@@ -493,8 +498,8 @@ model PoolingPassenger {
 
 model Payment {
   id                String        @id @default(uuid())
-  rideId            String
-  ride              Ride          @relation(fields: [rideId], references: [id])
+  rideId            String?
+  ride              Ride?         @relation(fields: [rideId], references: [id])
   userId            String
   user              User          @relation(fields: [userId], references: [id])
   amount            Float
@@ -542,12 +547,54 @@ model Earning {
   amount          Float
   platformFee     Float
   netAmount       Float
+  payoutStatus    String        @default("AVAILABLE")
+  payoutId        String?
   description     String?
   date            DateTime      @default(now())
   createdAt       DateTime      @default(now())
 
   @@index([driverProfileId])
   @@index([date])
+  @@index([payoutStatus])
+}
+
+model DriverPayout {
+  id              String        @id @default(uuid())
+  driverProfileId String
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  amount          Float
+  accountLabel    String
+  status          String        @default("SETTLED")
+  settledAt       DateTime      @default(now())
+  createdAt       DateTime      @default(now())
+
+  @@index([driverProfileId])
+}
+
+model RideMessage {
+  id        String   @id @default(uuid())
+  rideId    String
+  ride      Ride     @relation(fields: [rideId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([rideId])
+  @@index([senderId])
+}
+
+model AssistantMessage {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sender     String
+  text       String
+  actionCard Json?
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
 }
 
 model Rating {

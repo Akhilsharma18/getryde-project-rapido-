@@ -2,22 +2,39 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/ui/logo";
 import { Button } from "@/components/ui/button";
-import { Menu, X, ArrowRight, User } from "lucide-react";
+import { useAuthStore } from "@/store/auth-store";
+import { UserRole } from "@getryde/shared";
+import { Menu, X, ArrowRight, User, LogOut } from "lucide-react";
 
 export const Navbar: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, isAuthenticated, logout } = useAuthStore();
+
+  const dashboardHref =
+    user?.role === UserRole.DRIVER
+      ? "/driver/dashboard"
+      : user?.role === UserRole.ADMIN || user?.role === UserRole.SUPER_ADMIN
+      ? "/admin/dashboard"
+      : "/rider/dashboard";
 
   const navLinks = [
     { label: "Home", href: "/" },
     { label: "About", href: "/about" },
     { label: "Safety", href: "/safety" },
-    { label: "Drive with Us", href: "/driver/dashboard" },
+    { label: "Drive with Us", href: user?.role === UserRole.DRIVER ? "/driver/dashboard" : "/register" },
     { label: "Contact", href: "/contact" },
   ];
+
+  const handleLogout = () => {
+    logout();
+    setMobileMenuOpen(false);
+    router.push("/");
+  };
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-[#E5E7EB] bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 transition-all">
@@ -44,22 +61,42 @@ export const Navbar: React.FC = () => {
 
         {/* Desktop Buttons */}
         <div className="hidden md:flex items-center gap-3">
-          <Link href="/login">
-            <Button variant="ghost" size="md">
-              Log in
-            </Button>
-          </Link>
-          <Link href="/register">
-            <Button variant="accent" size="md" className="group shadow-sm">
-              Sign Up
-              <ArrowRight className="w-4 h-4 ml-1 transition-transform group-hover:translate-x-1" />
-            </Button>
-          </Link>
+          {isAuthenticated && user ? (
+            <>
+              <Link href={dashboardHref}>
+                <Button variant="accent" size="md" className="font-bold shadow-sm">
+                  {user.name || user.phone} ({user.role})
+                  <ArrowRight className="w-4 h-4 ml-1" />
+                </Button>
+              </Link>
+              <Button variant="ghost" size="md" onClick={handleLogout} className="text-red-600">
+                <LogOut className="w-4 h-4 mr-1.5" />
+                Sign Out
+              </Button>
+            </>
+          ) : (
+            <>
+              <Link href="/login">
+                <Button variant="ghost" size="md">
+                  Log in
+                </Button>
+              </Link>
+              <Link href="/register">
+                <Button variant="accent" size="md" className="group shadow-sm">
+                  Sign Up
+                  <ArrowRight className="w-4 h-4 ml-1 transition-transform group-hover:translate-x-1" />
+                </Button>
+              </Link>
+            </>
+          )}
         </div>
 
         {/* Mobile quick actions */}
         <div className="flex md:hidden items-center gap-2">
-          <Link href="/login" className="p-2 rounded-xl text-gray-700 hover:bg-[#F5F6F7]">
+          <Link
+            href={isAuthenticated && user ? dashboardHref : "/login"}
+            className="p-2 rounded-xl text-gray-700 hover:bg-[#F5F6F7]"
+          >
             <User className="w-5 h-5" />
           </Link>
           <button
@@ -89,16 +126,36 @@ export const Navbar: React.FC = () => {
             ))}
           </div>
           <div className="pt-3 border-t border-[#E5E7EB] grid grid-cols-2 gap-2">
-            <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
-              <Button variant="outline" size="sm" className="w-full font-bold">
-                Log in
-              </Button>
-            </Link>
-            <Link href="/register" onClick={() => setMobileMenuOpen(false)}>
-              <Button variant="accent" size="sm" className="w-full font-bold">
-                Sign Up
-              </Button>
-            </Link>
+            {isAuthenticated && user ? (
+              <>
+                <Link href={dashboardHref} onClick={() => setMobileMenuOpen(false)}>
+                  <Button variant="accent" size="sm" className="w-full font-bold">
+                    Dashboard
+                  </Button>
+                </Link>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleLogout}
+                  className="w-full font-bold text-red-600"
+                >
+                  Sign Out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
+                  <Button variant="outline" size="sm" className="w-full font-bold">
+                    Log in
+                  </Button>
+                </Link>
+                <Link href="/register" onClick={() => setMobileMenuOpen(false)}>
+                  <Button variant="accent" size="sm" className="w-full font-bold">
+                    Sign Up
+                  </Button>
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}
