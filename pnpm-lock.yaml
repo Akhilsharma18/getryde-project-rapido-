@@ -143,9 +143,6 @@ importers:
 
   apps/web:
     dependencies:
-      '@getryde/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       axios:
         specifier: ^1.7.9
         version: 1.21.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
