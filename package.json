@@ -12,6 +12,7 @@
     "build:web": "pnpm --filter web build",
     "build:api": "pnpm --filter api build",
     "lint": "pnpm -r lint",
+    "postinstall": "prisma generate",
     "test": "pnpm -r test",
     "db:generate": "prisma generate",
     "db:local": "node scripts/local-pg.mjs",

@@ -58,7 +58,10 @@ export const useAuthStore = create<AuthState>()(
       logout: () => {
         const { accessToken, refreshToken } = get();
         if (accessToken && typeof window !== "undefined") {
-          const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api";
+          const host = window.location.hostname;
+          const baseUrl =
+            process.env.NEXT_PUBLIC_API_URL ||
+            (host !== "localhost" && host !== "127.0.0.1" ? "/api" : "http://localhost:4000/api");
           fetch(`${baseUrl}/auth/logout`, {
             method: "POST",
             headers: {
