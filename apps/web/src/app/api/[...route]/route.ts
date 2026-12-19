@@ -1364,11 +1364,12 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
 
         if (q && (groqKey || openaiKey)) {
           try {
-            const endpoint = groqKey
+            const apiKey = (groqKey || openaiKey || "").trim();
+            const isGroq = apiKey.startsWith("gsk_");
+            const endpoint = isGroq
               ? "https://api.groq.com/openai/v1/chat/completions"
               : "https://api.openai.com/v1/chat/completions";
-            const apiKey = groqKey || openaiKey;
-            const model = groqKey ? "llama-3.1-8b-instant" : "gpt-4o-mini";
+            const model = isGroq ? "llama-3.1-8b-instant" : "gpt-4o-mini";
             const res = await fetch(endpoint, {
               method: "POST",
               headers: {
