@@ -1348,9 +1348,10 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
           actionCard = { type: "ESTIMATE", data: { cheapest: `Bike (~₹${b})` } };
         }
 
-        const geminiKey = process.env.GEMINI_API_KEY;
-        if (!geminiKey) {
-          throw new HttpError(500, "GEMINI_API_KEY is not configured");
+        const groqKey = process.env.GROQ_API_KEY?.trim();
+        const geminiKey = process.env.GEMINI_API_KEY?.trim();
+        if (!groqKey && !geminiKey) {
+          throw new HttpError(500, "No AI API key configured");
         }
 
         const systemContext = [
@@ -1363,7 +1364,32 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
           `Features: Live GPS pickup, Pin on Map, Smart Ride Pooling (30% off), Smart Fare Negotiation, 24/7 Safety & SOS.`,
         ].join("\n");
 
-        if (q) {
+        if (q && groqKey) {
+          try {
+            const gRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${groqKey}`,
+              },
+              signal: AbortSignal.timeout(8000),
+              body: JSON.stringify({
+                model: "llama-3.1-8b-instant",
+                messages: [
+                  { role: "system", content: systemContext },
+                  { role: "user", content: q },
+                ],
+              }),
+            });
+            if (gRes.ok) {
+              const data = await gRes.json();
+              const text = data?.choices?.[0]?.message?.content;
+              if (text) reply = String(text).trim();
+            }
+          } catch {}
+        }
+
+        if (!reply && q && geminiKey) {
           for (const model of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]) {
             try {
               const gRes = await fetch(
