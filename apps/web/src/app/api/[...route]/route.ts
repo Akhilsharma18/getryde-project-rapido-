@@ -1362,13 +1362,14 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
               `Features: Live GPS pickup, Pin on Map, Smart Ride Pooling (30% off), Smart Fare Negotiation, 24/7 Safety & SOS.`,
             ].join("\n");
 
-            const modelsToTry = ["gemini-2.5-flash", "gemini-2.0-flash"];
+            const modelsToTry = ["gemini-2.5-flash"];
             for (const model of modelsToTry) {
               const gRes = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
+                  signal: AbortSignal.timeout(6000),
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: systemContext }] },
                     contents: [{ role: "user", parts: [{ text: q }] }],

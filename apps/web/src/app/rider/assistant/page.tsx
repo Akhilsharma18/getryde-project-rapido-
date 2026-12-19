@@ -71,7 +71,7 @@ export default function RiderAssistantPage() {
     setIsTyping(true);
 
     try {
-      const res = await apiClient.post("/assistant/chat", { query: trimmed });
+      const res = await apiClient.post("/assistant/chat", { query: trimmed }, { timeout: 30000 });
       const savedReply = res.data?.data;
       setMessages((prev) => [
         ...prev,
