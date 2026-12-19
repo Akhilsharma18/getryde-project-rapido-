@@ -1362,7 +1362,8 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
               `Features: Live GPS pickup, Pin on Map, Smart Ride Pooling (30% off), Smart Fare Negotiation, 24/7 Safety & SOS.`,
             ].join("\n");
 
-            for (const model of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]) {
+            const modelsToTry = ["gemini-2.5-flash", "gemini-2.0-flash"];
+            for (const model of modelsToTry) {
               const gRes = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
                 {
@@ -1384,6 +1385,41 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
               } else {
                 const errJson = await gRes.json().catch(() => ({}));
                 geminiError = `${model} (${gRes.status}): ${errJson?.error?.message || gRes.statusText}`;
+              }
+            }
+
+            if (!reply) {
+              const listRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`
+              );
+              if (listRes.ok) {
+                const listData = await listRes.json();
+                const available = (listData?.models || []).find(
+                  (m: any) =>
+                    Array.isArray(m.supportedGenerationMethods) &&
+                    m.supportedGenerationMethods.includes("generateContent")
+                );
+                if (available?.name) {
+                  const gRes = await fetch(
+                    `https://generativelanguage.googleapis.com/v1beta/${available.name}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+                    {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        systemInstruction: { parts: [{ text: systemContext }] },
+                        contents: [{ role: "user", parts: [{ text: q }] }],
+                      }),
+                    }
+                  );
+                  if (gRes.ok) {
+                    const gData = await gRes.json();
+                    const text = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (text) reply = String(text).trim();
+                  } else {
+                    const errJson = await gRes.json().catch(() => ({}));
+                    geminiError = `${available.name} (${gRes.status}): ${errJson?.error?.message || gRes.statusText}`;
+                  }
+                }
               }
             }
           } catch (e: any) {
