@@ -62,8 +62,8 @@ function BookRideContent() {
   const [rating, setRating] = useState(5);
   const [review, setReview] = useState("");
 
-  const [pickupCoords, setPickupCoords] = useState<[number, number]>([12.9719, 77.6412]);
-  const dropoffCoords: [number, number] = [12.9352, 77.6245];
+  const [pickupCoords, setPickupCoords] = useState<[number, number] | undefined>(undefined);
+  const dropoffCoords: [number, number] | undefined = undefined;
 
   const detectLiveLocation = useCallback((fillInput = true) => {
     if (typeof window === "undefined" || !("geolocation" in navigator)) return;
