@@ -1348,20 +1348,52 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
           actionCard = { type: "ESTIMATE", data: { cheapest: `Bike (~₹${b})` } };
         }
 
+        const groqKey = process.env.GROQ_API_KEY;
+        const openaiKey = process.env.OPENAI_API_KEY;
         const geminiKey = process.env.GEMINI_API_KEY;
-        let geminiError = "";
-        if (geminiKey && q) {
-          try {
-            const systemContext = [
-              `You are the GETRYDE AI Ride Assistant. Be concise, helpful, and friendly.`,
-              `Current user: ${authUser.name} (${authUser.role}).`,
-              `Sample 6 km platform fares: Bike ~₹${b}, Auto ~₹${a}, Car ~₹${c}.`,
-              last
-                ? `User's most recent ride (${last.status}): ${last.vehicleCategory} from ${last.pickupAddress} to ${last.dropoffAddress}, fare ₹${last.finalFare || last.suggestedFare || 0}.`
-                : `User has no previous rides yet.`,
-              `Features: Live GPS pickup, Pin on Map, Smart Ride Pooling (30% off), Smart Fare Negotiation, 24/7 Safety & SOS.`,
-            ].join("\n");
 
+        const systemContext = [
+          `You are the GETRYDE AI Ride Assistant. Be concise, helpful, and friendly.`,
+          `Current user: ${authUser.name} (${authUser.role}).`,
+          `Sample 6 km platform fares: Bike ~₹${b}, Auto ~₹${a}, Car ~₹${c}.`,
+          last
+            ? `User's most recent ride (${last.status}): ${last.vehicleCategory} from ${last.pickupAddress} to ${last.dropoffAddress}, fare ₹${last.finalFare || last.suggestedFare || 0}.`
+            : `User has no previous rides yet.`,
+          `Features: Live GPS pickup, Pin on Map, Smart Ride Pooling (30% off), Smart Fare Negotiation, 24/7 Safety & SOS.`,
+        ].join("\n");
+
+        if (q && (groqKey || openaiKey)) {
+          try {
+            const endpoint = groqKey
+              ? "https://api.groq.com/openai/v1/chat/completions"
+              : "https://api.openai.com/v1/chat/completions";
+            const apiKey = groqKey || openaiKey;
+            const model = groqKey ? "llama-3.1-8b-instant" : "gpt-4o-mini";
+            const res = await fetch(endpoint, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${apiKey}`,
+              },
+              signal: AbortSignal.timeout(8000),
+              body: JSON.stringify({
+                model,
+                messages: [
+                  { role: "system", content: systemContext },
+                  { role: "user", content: q },
+                ],
+              }),
+            });
+            if (res.ok) {
+              const data = await res.json();
+              const text = data?.choices?.[0]?.message?.content;
+              if (text) reply = String(text).trim();
+            }
+          } catch {}
+        }
+
+        if (!reply && geminiKey && q) {
+          try {
             for (const model of ["gemini-2.0-flash-lite", "gemini-2.0-flash"]) {
               const gRes = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
