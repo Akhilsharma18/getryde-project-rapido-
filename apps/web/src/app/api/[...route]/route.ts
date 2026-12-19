@@ -1394,11 +1394,14 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
               );
               if (listRes.ok) {
                 const listData = await listRes.json();
-                const available = (listData?.models || []).find(
+                const textModels = (listData?.models || []).filter(
                   (m: any) =>
                     Array.isArray(m.supportedGenerationMethods) &&
-                    m.supportedGenerationMethods.includes("generateContent")
+                    m.supportedGenerationMethods.includes("generateContent") &&
+                    !/tts|audio|embedding|imagen|veo/i.test(String(m.name || ""))
                 );
+                const available =
+                  textModels.find((m: any) => /flash/i.test(String(m.name))) || textModels[0];
                 if (available?.name) {
                   const gRes = await fetch(
                     `https://generativelanguage.googleapis.com/v1beta/${available.name}:generateContent?key=${encodeURIComponent(geminiKey)}`,
