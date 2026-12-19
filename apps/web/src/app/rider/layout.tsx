@@ -34,13 +34,9 @@ export default function RiderLayout({
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const sidebarLinks = [
-    { label: "Overview", href: "/rider/dashboard", icon: LayoutDashboard },
+    { label: "Home", href: "/rider/dashboard", icon: LayoutDashboard },
     { label: "Book a Ride", href: "/rider/book-ride", icon: Car },
-    { label: "My Rides", href: "/rider/rides", icon: Clock },
-    { label: "Ride Pooling", href: "/rider/pooling", icon: Users },
-    { label: "Scheduled Rides", href: "/rider/scheduled", icon: Calendar },
     { label: "Payments", href: "/rider/payments", icon: CreditCard },
-    { label: "AI Assistant", href: "/rider/assistant", icon: Bot },
     { label: "Safety & SOS", href: "/safety", icon: Shield },
     { label: "Help & Support", href: "/contact", icon: HelpCircle },
     { label: "Profile", href: "/rider/profile", icon: User },

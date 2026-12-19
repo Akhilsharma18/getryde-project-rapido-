@@ -14,12 +14,8 @@ import {
   Navigation,
   MapPin,
   ArrowRight,
-  ShieldCheck,
   Users,
   CheckCircle2,
-  HelpCircle,
-  PhoneCall,
-  Sparkles,
 } from "lucide-react";
 
 export default function HomePage() {
@@ -39,21 +35,35 @@ export default function HomePage() {
   }, []);
 
   const handleGetCurrentLocation = () => {
+    if (!("geolocation" in navigator)) return;
     setIsLocating(true);
-    if ("geolocation" in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setPickup(`${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`);
-          setIsLocating(false);
-        },
-        () => {
-          setPickup("Current GPS Location");
-          setIsLocating(false);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.display_name) {
+              const shortAddress = data.display_name.split(",").slice(0, 3).join(",").trim();
+              setPickup(shortAddress);
+              setIsLocating(false);
+              return;
+            }
+          }
+        } catch {
+          // Fallback to coordinates if reverse-geocoding is unavailable
         }
-      );
-    } else {
-      setIsLocating(false);
-    }
+        setPickup(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
+        setIsLocating(false);
+      },
+      () => {
+        setIsLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
   };
 
   const handleSearchRide = (e: React.FormEvent) => {
@@ -75,97 +85,45 @@ export default function HomePage() {
       id: "BIKE" as const,
       name: "Bike",
       icon: Bike,
-      tagline: "Solo & Fast",
-      eta: "2 mins",
       fareEstimate: "₹45",
-      desc: "Beat peak-hour traffic at the lowest price.",
       badge: "Fastest",
-      capacity: "1 Passenger",
     },
     {
       id: "AUTO" as const,
       name: "Auto",
       icon: Navigation,
-      tagline: "City Favorite",
-      eta: "4 mins",
       fareEstimate: "₹85",
-      desc: "Spacious 3-seater with doorstep pickup.",
       badge: "Popular",
-      capacity: "3 Passengers",
     },
     {
       id: "CAR" as const,
       name: "Car",
       icon: Car,
-      tagline: "Comfort & AC",
-      eta: "6 mins",
       fareEstimate: "₹160",
-      desc: "Clean sedans & hatchbacks with climate control.",
-      badge: "Premium",
-      capacity: "4 Passengers",
-    },
-  ];
-
-  const pageLinks = [
-    {
-      title: "How It Works",
-      desc: "See how booking, fare negotiation, and pooling work.",
-      href: "/how-it-works",
-      icon: Sparkles,
-    },
-    {
-      title: "Safety & Protection",
-      desc: "Verified drivers, live trip sharing, and 24/7 support.",
-      href: "/safety",
-      icon: ShieldCheck,
-    },
-    {
-      title: "About GETRYDE",
-      desc: "Our mission, transparent pricing, and zero-surge model.",
-      href: "/about",
-      icon: HelpCircle,
-    },
-    {
-      title: "Contact & Support",
-      desc: "Reach our support team for rider or driver help.",
-      href: "/contact",
-      icon: PhoneCall,
+      badge: "Comfort",
     },
   ];
 
   return (
-    <div className="flex flex-col min-h-screen pb-14 md:pb-0">
-      {/* 1. HERO SECTION & MOBILE-FRIENDLY BOOKING CARD */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#F5F6F7] via-white to-white pt-8 pb-12 sm:pt-14 sm:pb-16 lg:pt-20 lg:pb-20 border-b border-[#E5E7EB]">
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#E5E7EB_1px,transparent_1px),linear-gradient(to_bottom,#E5E7EB_1px,transparent_1px)] bg-[size:3rem_3rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] opacity-30 pointer-events-none" />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+    <div className="flex flex-col min-h-[calc(100vh-4rem)] pb-14 md:pb-0 bg-gradient-to-b from-[#F5F6F7] via-white to-white">
+      <section className="relative flex-1 flex items-center py-8 sm:py-14 lg:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-            {/* Left Column: Heading, Value Proposition & CTAs */}
-            <div className="lg:col-span-7 space-y-6 sm:space-y-8 text-center lg:text-left">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#E5E7EB] shadow-xs">
-                <span className="flex h-2 w-2 rounded-full bg-[#B9F227]"></span>
-                <span className="text-xs font-bold uppercase tracking-wider text-[#111111]">
-                  Next-Gen Mobility Platform
-                </span>
-              </div>
-
-              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#111111] tracking-tight leading-[1.12]">
+            {/* Left Column: Clean App Heading & CTAs */}
+            <div className="lg:col-span-6 space-y-5 text-center lg:text-left">
+              <h1 className="text-3xl sm:text-5xl font-black text-[#111111] tracking-tight leading-[1.12]">
                 Your city. <br className="hidden sm:inline" />
-                Your journey. <br />
+                Your ride. <br />
                 <span className="relative inline-block mt-1">
-                  <span className="relative z-10">Your GETRYDE.</span>
+                  <span className="relative z-10">GETRYDE.</span>
                   <span className="absolute bottom-1.5 left-0 right-0 h-3.5 bg-[#B9F227] -rotate-1 -z-0 rounded-sm"></span>
                 </span>
               </h1>
 
-              <p className="text-base sm:text-lg lg:text-xl text-gray-600 max-w-xl mx-auto lg:mx-0 leading-relaxed">
-                Book a <strong>Bike</strong>, <strong>Auto</strong>, or <strong>Car</strong> with
-                live fare negotiation, shared corridor pooling, and complete transparent pricing
-                for both riders and drivers.
+              <p className="text-sm sm:text-base text-gray-600 max-w-md mx-auto lg:mx-0">
+                Book a Bike, Auto, or Car with live GPS pickup and transparent fare negotiation.
               </p>
 
-              {/* Action Buttons */}
               <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-1">
                 <Link href={isAuthenticated ? "/rider/book-ride" : "/register"} className="w-full sm:w-auto">
                   <Button variant="primary" size="lg" className="w-full sm:w-auto px-7 font-bold shadow-md">
@@ -180,39 +138,22 @@ export default function HomePage() {
                 </Link>
               </div>
 
-              {/* Honest Live Fleet Status */}
               <div className="text-xs font-semibold text-gray-600">
                 {nearbyCount && nearbyCount > 0
                   ? `${nearbyCount} verified driver${nearbyCount === 1 ? "" : "s"} currently online`
                   : "No nearby drivers available yet."}
               </div>
-
-              {/* Quick Trust Badges */}
-              <div className="grid grid-cols-3 gap-3 pt-4 border-t border-[#E5E7EB] max-w-md mx-auto lg:mx-0 text-center lg:text-left">
-                <div>
-                  <div className="text-xl sm:text-2xl font-black text-[#111111]">₹0</div>
-                  <div className="text-[11px] sm:text-xs text-gray-500 font-medium">Hidden Surges</div>
-                </div>
-                <div>
-                  <div className="text-xl sm:text-2xl font-black text-[#111111]">100%</div>
-                  <div className="text-[11px] sm:text-xs text-gray-500 font-medium">Driver Take-Home</div>
-                </div>
-                <div>
-                  <div className="text-xl sm:text-2xl font-black text-[#111111]">4.9★</div>
-                  <div className="text-[11px] sm:text-xs text-gray-500 font-medium">Verified Safety</div>
-                </div>
-              </div>
             </div>
 
-            {/* Right Column: Mobile-Optimized Android-Style Booking Card */}
-            <div className="lg:col-span-5 w-full">
-              <Card className="border border-gray-300 sm:border-2 sm:border-[#111111] shadow-xl sm:shadow-2xl bg-white rounded-3xl p-5 sm:p-7 relative overflow-hidden">
+            {/* Right Column: Live Ride Booking Card */}
+            <div className="lg:col-span-6 w-full">
+              <Card className="border border-gray-300 sm:border-2 sm:border-[#111111] shadow-xl bg-white rounded-3xl p-5 sm:p-7">
                 <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB]">
                   <div>
                     <h2 className="text-lg sm:text-xl font-black text-[#111111]">Where are you going?</h2>
-                    <p className="text-xs text-gray-500">Fast pickup & real-time negotiation</p>
+                    <p className="text-xs text-gray-500">Live GPS pickup & instant booking</p>
                   </div>
-                  <Badge variant="accent">Instant</Badge>
+                  <Badge variant="accent">Live</Badge>
                 </div>
 
                 <form onSubmit={handleSearchRide} className="space-y-4 pt-4">
@@ -231,7 +172,7 @@ export default function HomePage() {
                           className="text-[#111111] hover:text-[#B9F227] font-semibold text-[11px] inline-flex items-center gap-1 transition-colors"
                         >
                           <Navigation className="w-3 h-3" />
-                          {isLocating ? "Locating..." : "Use GPS"}
+                          {isLocating ? "Getting live GPS..." : "Use Live GPS"}
                         </button>
                       </div>
                       <div className="relative">
@@ -240,7 +181,7 @@ export default function HomePage() {
                         </div>
                         <input
                           type="text"
-                          placeholder="Current location or pickup address"
+                          placeholder="Enter pickup or tap Use Live GPS"
                           value={pickup}
                           onChange={(e) => setPickup(e.target.value)}
                           className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm focus:border-[#111111] focus:ring-2 focus:ring-[#B9F227]/40 outline-none transition-all"
@@ -271,7 +212,7 @@ export default function HomePage() {
                   {/* Vehicle Picker */}
                   <div className="space-y-1.5 pt-1">
                     <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wide">
-                      Select Vehicle Category
+                      Select Vehicle
                     </label>
                     <div className="grid grid-cols-3 gap-2">
                       {vehicleOptions.map((v) => {
@@ -343,35 +284,6 @@ export default function HomePage() {
                 </form>
               </Card>
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. CLICK-TO-OPEN PAGES DIRECTORY */}
-      <section className="py-10 sm:py-12 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {pageLinks.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="group p-5 rounded-2xl border border-[#E5E7EB] bg-white hover:border-[#111111] hover:shadow-md transition-all flex flex-col justify-between gap-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="p-2.5 rounded-xl bg-[#F5F6F7] text-[#111111] group-hover:bg-[#B9F227] transition-colors">
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-[#111111] group-hover:translate-x-0.5 transition-all" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-base text-[#111111]">{item.title}</h3>
-                    <p className="text-xs text-gray-600 mt-1">{item.desc}</p>
-                  </div>
-                </Link>
-              );
-            })}
           </div>
         </div>
       </section>
