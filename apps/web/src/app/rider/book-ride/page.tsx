@@ -142,6 +142,27 @@ function BookRideContent() {
     detectLiveLocation(!searchParams.get("pickup"));
   }, [detectLiveLocation, searchParams]);
 
+  const hasRoute = Boolean(pickup.trim() && destination.trim());
+
+  useEffect(() => {
+    if (!pickupCoords || !dropoffCoords) return;
+    const R = 6371;
+    const dLat = ((dropoffCoords[0] - pickupCoords[0]) * Math.PI) / 180;
+    const dLon = ((dropoffCoords[1] - pickupCoords[1]) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos((pickupCoords[0] * Math.PI) / 180) *
+        Math.cos((dropoffCoords[0] * Math.PI) / 180) *
+        Math.sin(dLon / 2) ** 2;
+    const distKm = Math.max(0.5, parseFloat((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2)));
+    apiClient
+      .get(`/rides/estimate?distanceKm=${distKm}`)
+      .then((res) => {
+        if (res.data?.data) setEstimates(res.data.data);
+      })
+      .catch(() => {});
+  }, [pickupCoords, dropoffCoords]);
+
   const loadMeta = useCallback(async () => {
     try {
       const [estRes, drvRes] = await Promise.all([
@@ -326,8 +347,11 @@ function BookRideContent() {
               </span>
             </div>
             <div className="text-xs font-semibold text-gray-500">
-              ~{activeRide?.estimatedDistance || estimates.distanceKm} km • ~
-              {activeRide?.estimatedDuration || estimates.durationMins} mins
+              {activeRide
+                ? `~${activeRide.estimatedDistance || estimates.distanceKm} km • ~${activeRide.estimatedDuration || estimates.durationMins} mins`
+                : hasRoute
+                ? `~${estimates.distanceKm} km • ~${estimates.durationMins} mins`
+                : "Set pickup & drop-off"}
             </div>
           </div>
           {pickMode && (
@@ -507,7 +531,7 @@ function BookRideContent() {
                       <Icon className={`w-5 h-5 mx-auto mb-1 ${isSel ? "text-[#B9F227]" : "text-gray-700"}`} />
                       <div className="font-bold text-xs">{v.name}</div>
                       <div className={`text-[11px] font-semibold ${isSel ? "text-gray-300" : "text-gray-500"}`}>
-                        ₹{v.fare}
+                        {hasRoute ? `₹${v.fare}` : "--"}
                       </div>
                     </button>
                   );
