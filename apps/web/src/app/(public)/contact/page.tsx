@@ -51,7 +51,7 @@ export default function ContactPage() {
               </div>
               <div>
                 <h4 className="text-base font-bold text-[#111111]">Phone & WhatsApp Helpline</h4>
-                <p className="text-sm text-gray-500">+91 80 4000 9000 (Toll-Free)</p>
+                <p className="text-sm text-gray-500">+91 8082270967(Toll-Free)</p>
                 <p className="text-sm text-gray-500">Available 24x7 for active trip assistance</p>
               </div>
             </div>
@@ -63,11 +63,11 @@ export default function ContactPage() {
               <div>
                 <h4 className="text-base font-bold text-[#111111]">Headquarters</h4>
                 <p className="text-sm text-gray-500">
-                  GETRYDE Technologies Ltd.
+                  GETRYDE by akhil Technologies Ltd.
                   <br />
-                  Level 4, Innovate Tech Park, Koramangala
+                  udhampur 
                   <br />
-                  Bengaluru, Karnataka 560034
+                  jammu and kashmir
                 </p>
               </div>
             </div>
@@ -100,7 +100,7 @@ export default function ContactPage() {
                     <Input
                       label="Email Address"
                       type="email"
-                      placeholder="you@example.com"
+                      placeholder="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
