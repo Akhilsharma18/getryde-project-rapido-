@@ -62,8 +62,38 @@ function BookRideContent() {
   const [rating, setRating] = useState(5);
   const [review, setReview] = useState("");
 
-  const pickupCoords: [number, number] = [12.9719, 77.6412];
+  const [pickupCoords, setPickupCoords] = useState<[number, number]>([12.9719, 77.6412]);
   const dropoffCoords: [number, number] = [12.9352, 77.6245];
+
+  const detectLiveLocation = useCallback((fillInput = true) => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) return;
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setPickupCoords([latitude, longitude]);
+        if (!fillInput) return;
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.display_name) {
+              setPickup(data.display_name.split(",").slice(0, 3).join(",").trim());
+              return;
+            }
+          }
+        } catch {}
+        setPickup(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }, []);
+
+  useEffect(() => {
+    detectLiveLocation(!searchParams.get("pickup"));
+  }, [detectLiveLocation, searchParams]);
 
   const loadMeta = useCallback(async () => {
     try {

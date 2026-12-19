@@ -34,11 +34,9 @@ export default function RiderLayout({
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const sidebarLinks = [
-    { label: "Home", href: "/rider/dashboard", icon: LayoutDashboard },
     { label: "Book a Ride", href: "/rider/book-ride", icon: Car },
     { label: "Payments", href: "/rider/payments", icon: CreditCard },
     { label: "Safety & SOS", href: "/safety", icon: Shield },
-    { label: "Help & Support", href: "/contact", icon: HelpCircle },
     { label: "Profile", href: "/rider/profile", icon: User },
   ];
 
