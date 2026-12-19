@@ -1348,9 +1348,10 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
           actionCard = { type: "ESTIMATE", data: { cheapest: `Bike (~₹${b})` } };
         }
 
-        const groqKey = process.env.GROQ_API_KEY;
-        const openaiKey = process.env.OPENAI_API_KEY;
         const geminiKey = process.env.GEMINI_API_KEY;
+        if (!geminiKey) {
+          throw new HttpError(500, "GEMINI_API_KEY is not configured");
+        }
 
         const systemContext = [
           `You are the GETRYDE AI Ride Assistant. Be concise, helpful, and friendly.`,
@@ -1362,46 +1363,15 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
           `Features: Live GPS pickup, Pin on Map, Smart Ride Pooling (30% off), Smart Fare Negotiation, 24/7 Safety & SOS.`,
         ].join("\n");
 
-        if (q && (groqKey || openaiKey)) {
-          try {
-            const apiKey = (groqKey || openaiKey || "").trim();
-            const isGroq = apiKey.startsWith("gsk_");
-            const endpoint = isGroq
-              ? "https://api.groq.com/openai/v1/chat/completions"
-              : "https://api.openai.com/v1/chat/completions";
-            const model = isGroq ? "llama-3.1-8b-instant" : "gpt-4o-mini";
-            const res = await fetch(endpoint, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${apiKey}`,
-              },
-              signal: AbortSignal.timeout(8000),
-              body: JSON.stringify({
-                model,
-                messages: [
-                  { role: "system", content: systemContext },
-                  { role: "user", content: q },
-                ],
-              }),
-            });
-            if (res.ok) {
-              const data = await res.json();
-              const text = data?.choices?.[0]?.message?.content;
-              if (text) reply = String(text).trim();
-            }
-          } catch {}
-        }
-
-        if (!reply && geminiKey && q) {
-          try {
-            for (const model of ["gemini-2.0-flash-lite", "gemini-2.0-flash"]) {
+        if (q) {
+          for (const model of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]) {
+            try {
               const gRes = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  signal: AbortSignal.timeout(5000),
+                  signal: AbortSignal.timeout(8000),
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: systemContext }] },
                     contents: [{ role: "user", parts: [{ text: q }] }],
@@ -1416,28 +1386,12 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
                   break;
                 }
               }
-            }
-          } catch (e: any) {
-            geminiError = e?.message || "Network error";
+            } catch {}
           }
         }
 
         if (!reply) {
-          if (lower.includes("last trip") || lower.includes("history")) {
-            reply = last
-              ? `Your most recent ride (${last.status}): ${last.vehicleCategory} from ${last.pickupAddress} to ${last.dropoffAddress}. Fare: ₹${last.finalFare || last.suggestedFare || 0}.`
-              : "You have not booked any rides on your account yet. Head to Book a Ride whenever you're ready!";
-          } else if (lower.includes("fare") || lower.includes("cheaper") || lower.includes("price")) {
-            reply = `Sample 6 km pricing:\n• Bike: ~₹${b}\n• Auto: ~₹${a}\n• Car: ~₹${c}`;
-          } else if (lower.includes("pool") || lower.includes("share")) {
-            reply = "Smart Ride Pooling matches you with riders on the same corridor and saves 30% on your fare.";
-          } else if (lower.includes("negotiat") || lower.includes("offer")) {
-            reply = "With Smart Fare Negotiation, you can propose your own fare offer when booking, and nearby drivers can accept or counter-offer.";
-          } else if (lower.includes("book") || lower.includes("ride")) {
-            reply = "Open Book a Ride, set your Pickup (or tap Use Live GPS) and Drop-off, pick Bike/Auto/Car, and tap Confirm Ride Request.";
-          } else {
-            reply = `Hi ${authUser.name}! I can help you with live Bike (~₹${b}), Auto (~₹${a}), and Car (~₹${c}) fares, Smart Pooling, Fare Negotiation, or your ride history.`;
-          }
+          throw new HttpError(503, "Gemini is temporarily busy. Please try again.");
         }
 
         const saved = await prisma.assistantMessage.create({
