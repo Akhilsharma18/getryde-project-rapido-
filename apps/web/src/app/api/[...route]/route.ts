@@ -1387,12 +1387,6 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
           } catch (e: any) {
             geminiError = e?.message || "Network error";
           }
-        } else if (!geminiKey) {
-          geminiError = "GEMINI_API_KEY not set";
-        }
-
-        if (!reply && geminiError) {
-          reply = `AI Assistant could not reach Gemini (${geminiError}).`;
         }
 
         if (!reply) {
