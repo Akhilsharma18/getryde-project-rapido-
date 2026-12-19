@@ -63,33 +63,80 @@ function BookRideContent() {
   const [review, setReview] = useState("");
 
   const [pickupCoords, setPickupCoords] = useState<[number, number] | undefined>(undefined);
-  const dropoffCoords: [number, number] | undefined = undefined;
+  const [dropoffCoords, setDropoffCoords] = useState<[number, number] | undefined>(undefined);
+  const [pickMode, setPickMode] = useState<"pickup" | "dropoff" | null>(null);
 
-  const detectLiveLocation = useCallback((fillInput = true) => {
-    if (typeof window === "undefined" || !("geolocation" in navigator)) return;
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        setPickupCoords([latitude, longitude]);
-        if (!fillInput) return;
-        try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
-          );
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.display_name) {
-              setPickup(data.display_name.split(",").slice(0, 3).join(",").trim());
-              return;
-            }
-          }
-        } catch {}
-        setPickup(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
-      },
-      () => {},
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+  const reverseGeocode = useCallback(async (lat: number, lng: number) => {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.display_name) {
+          return data.display_name.split(",").slice(0, 3).join(",").trim();
+        }
+      }
+    } catch {}
+    return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
   }, []);
+
+  const geocodeAddress = useCallback(
+    async (query: string, target: "pickup" | "dropoff") => {
+      const trimmed = query.trim();
+      if (trimmed.length < 3) return;
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(trimmed)}`
+        );
+        if (res.ok) {
+          const results = await res.json();
+          if (results?.[0]?.lat && results?.[0]?.lon) {
+            const coords: [number, number] = [parseFloat(results[0].lat), parseFloat(results[0].lon)];
+            if (target === "pickup") setPickupCoords(coords);
+            else setDropoffCoords(coords);
+          }
+        }
+      } catch {}
+    },
+    []
+  );
+
+  const handleMapClick = useCallback(
+    async (lat: number, lng: number) => {
+      const mode = pickMode || "dropoff";
+      const addr = await reverseGeocode(lat, lng);
+      if (mode === "pickup") {
+        setPickupCoords([lat, lng]);
+        setPickup(addr);
+        toast.success("Pickup location pinned on map");
+      } else {
+        setDropoffCoords([lat, lng]);
+        setDestination(addr);
+        toast.success("Drop-off location pinned on map");
+      }
+      setPickMode(null);
+    },
+    [pickMode, reverseGeocode]
+  );
+
+  const detectLiveLocation = useCallback(
+    (fillInput = true) => {
+      if (typeof window === "undefined" || !("geolocation" in navigator)) return;
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const { latitude, longitude } = pos.coords;
+          setPickupCoords([latitude, longitude]);
+          if (!fillInput) return;
+          const addr = await reverseGeocode(latitude, longitude);
+          setPickup(addr);
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    },
+    [reverseGeocode]
+  );
 
   useEffect(() => {
     detectLiveLocation(!searchParams.get("pickup"));
@@ -283,9 +330,25 @@ function BookRideContent() {
               {activeRide?.estimatedDuration || estimates.durationMins} mins
             </div>
           </div>
+          {pickMode && (
+            <div className="px-4 py-2 bg-[#111111] text-[#B9F227] text-xs font-bold flex items-center justify-between">
+              <span>
+                Tap anywhere on the map to set{" "}
+                {pickMode === "pickup" ? "Pickup Location" : "Drop-off Destination"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPickMode(null)}
+                className="text-white underline text-[11px]"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
           <LiveMap
             pickupCoords={pickupCoords}
             dropoffCoords={dropoffCoords}
+            onMapClick={handleMapClick}
             driverCoords={
               isAssignedOrInProgress && activeRide?.driver?.driverProfile?.currentLatitude
                 ? [
@@ -349,30 +412,68 @@ function BookRideContent() {
 
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-bold text-gray-600 uppercase">Pickup Location</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-600 uppercase">Pickup Location</label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => detectLiveLocation(true)}
+                      className="text-[11px] font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1"
+                    >
+                      <Navigation className="w-3 h-3" />
+                      Use Live GPS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPickMode(pickMode === "pickup" ? null : "pickup")}
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border transition-colors ${
+                        pickMode === "pickup"
+                          ? "bg-[#111111] text-[#B9F227] border-[#111111]"
+                          : "text-gray-700 border-gray-200 hover:border-gray-400"
+                      }`}
+                    >
+                      {pickMode === "pickup" ? "Tap Map..." : "Pin on Map"}
+                    </button>
+                  </div>
+                </div>
                 <div className="relative mt-1">
                   <MapPin className="w-4 h-4 text-emerald-600 absolute left-3 top-3" />
                   <input
                     type="text"
-                    placeholder="Enter pickup address"
+                    placeholder="Enter pickup address or tap Use Live GPS"
                     value={pickup}
                     onChange={(e) => setPickup(e.target.value)}
+                    onBlur={() => geocodeAddress(pickup, "pickup")}
                     className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-gray-200 focus:border-[#111111] outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-gray-600 uppercase">
-                  Drop-off Destination
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-600 uppercase">
+                    Drop-off Destination
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setPickMode(pickMode === "dropoff" ? null : "dropoff")}
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border transition-colors ${
+                      pickMode === "dropoff"
+                        ? "bg-[#111111] text-[#B9F227] border-[#111111]"
+                        : "text-gray-700 border-gray-200 hover:border-gray-400"
+                    }`}
+                  >
+                    {pickMode === "dropoff" ? "Tap Map..." : "Pin on Map"}
+                  </button>
+                </div>
                 <div className="relative mt-1">
                   <MapPin className="w-4 h-4 text-red-500 absolute left-3 top-3" />
                   <input
                     type="text"
-                    placeholder="Enter destination address"
+                    placeholder="Enter destination or tap Pin on Map"
                     value={destination}
                     onChange={(e) => setDestination(e.target.value)}
+                    onBlur={() => geocodeAddress(destination, "dropoff")}
                     className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-gray-200 focus:border-[#111111] outline-none"
                   />
                 </div>

@@ -8,6 +8,7 @@ interface LiveMapProps {
   dropoffCoords?: [number, number];
   driverCoords?: [number, number];
   routeCoords?: [number, number][];
+  onMapClick?: (lat: number, lng: number) => void;
   className?: string;
   zoom?: number;
 }
@@ -17,6 +18,7 @@ export const LiveMap: React.FC<LiveMapProps> = ({
   dropoffCoords,
   driverCoords,
   routeCoords,
+  onMapClick,
   className = "h-[400px] w-full rounded-2xl",
   zoom = 13,
 }) => {
@@ -24,6 +26,8 @@ export const LiveMap: React.FC<LiveMapProps> = ({
   const mapInstanceRef = useRef<any>(null);
   const markersRef = useRef<{ [key: string]: any }>({});
   const polylineRef = useRef<any>(null);
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
 
   useEffect(() => {
     if (typeof window === "undefined" || !mapContainerRef.current) return;
@@ -58,6 +62,10 @@ export const LiveMap: React.FC<LiveMapProps> = ({
         }).addTo(mapInstanceRef.current);
 
         L.control.zoom({ position: "bottomright" }).addTo(mapInstanceRef.current);
+
+        mapInstanceRef.current.on("click", (e: any) => {
+          onMapClickRef.current?.(e.latlng.lat, e.latlng.lng);
+        });
       }
 
       const map = mapInstanceRef.current;
