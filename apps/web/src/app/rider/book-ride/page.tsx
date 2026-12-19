@@ -604,7 +604,9 @@ function BookRideContent() {
             <div className="p-4 rounded-2xl bg-[#F5F6F7] flex items-center justify-between">
               <div>
                 <div className="text-xs text-gray-500">Estimated Total Fare</div>
-                <div className="text-2xl font-black text-[#111111]">₹{effectiveFare}</div>
+                <div className="text-2xl font-black text-[#111111]">
+                  {hasRoute ? `₹${effectiveFare}` : "--"}
+                </div>
               </div>
               {isPooling && <Badge variant="success">Save ₹{calculatedBaseFare - effectiveFare}</Badge>}
             </div>
