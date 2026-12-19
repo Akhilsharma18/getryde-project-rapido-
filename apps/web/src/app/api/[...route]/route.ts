@@ -1330,26 +1330,74 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
         if (q) {
           await prisma.assistantMessage.create({ data: { userId: authUser.id, sender: "user", text: q } });
         }
-        let reply =
-          "I can help you check current Bike, Auto, and Car pricing rules, inspect your own trip history, or explain Smart Ride Pooling.";
-        let actionCard: any = null;
-        if (lower.includes("last trip") || lower.includes("history")) {
-          const last = await prisma.ride.findFirst({
+
+        const [b, a, c, last] = await Promise.all([
+          calcFare(VehicleCategory.BIKE, 6, false),
+          calcFare(VehicleCategory.AUTO, 6, false),
+          calcFare(VehicleCategory.CAR, 6, false),
+          prisma.ride.findFirst({
             where: { riderId: authUser.id },
             orderBy: { createdAt: "desc" },
-          });
-          reply = last
-            ? `Your most recent ride (${last.status}): ${last.vehicleCategory} from ${last.pickupAddress} to ${last.dropoffAddress}. Fare: ₹${last.finalFare || last.suggestedFare || 0}.`
-            : "You have not booked any rides on your account yet. Tell me whenever you want to book your first trip!";
-        } else if (lower.includes("fare") || lower.includes("cheaper") || lower.includes("price")) {
-          const [b, a, c] = await Promise.all([
-            calcFare(VehicleCategory.BIKE, 6, false),
-            calcFare(VehicleCategory.AUTO, 6, false),
-            calcFare(VehicleCategory.CAR, 6, false),
-          ]);
-          reply = `Sample 6 km pricing:\n• Bike: ~₹${b}\n• Auto: ~₹${a}\n• Car: ~₹${c}`;
+          }),
+        ]);
+
+        let reply = "";
+        let actionCard: any = null;
+
+        if (lower.includes("fare") || lower.includes("cheaper") || lower.includes("price")) {
           actionCard = { type: "ESTIMATE", data: { cheapest: `Bike (~₹${b})` } };
         }
+
+        const geminiKey = process.env.GEMINI_API_KEY;
+        if (geminiKey && q) {
+          try {
+            const systemContext = [
+              `You are the GETRYDE AI Ride Assistant. Be concise, helpful, and friendly.`,
+              `Current user: ${authUser.name} (${authUser.role}).`,
+              `Sample 6 km platform fares: Bike ~₹${b}, Auto ~₹${a}, Car ~₹${c}.`,
+              last
+                ? `User's most recent ride (${last.status}): ${last.vehicleCategory} from ${last.pickupAddress} to ${last.dropoffAddress}, fare ₹${last.finalFare || last.suggestedFare || 0}.`
+                : `User has no previous rides yet.`,
+              `Features: Live GPS pickup, Pin on Map, Smart Ride Pooling (30% off), Smart Fare Negotiation, 24/7 Safety & SOS.`,
+            ].join("\n");
+
+            const gRes = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  systemInstruction: { parts: [{ text: systemContext }] },
+                  contents: [{ role: "user", parts: [{ text: q }] }],
+                }),
+              }
+            );
+            if (gRes.ok) {
+              const gData = await gRes.json();
+              const text = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (text) reply = String(text).trim();
+            }
+          } catch {}
+        }
+
+        if (!reply) {
+          if (lower.includes("last trip") || lower.includes("history")) {
+            reply = last
+              ? `Your most recent ride (${last.status}): ${last.vehicleCategory} from ${last.pickupAddress} to ${last.dropoffAddress}. Fare: ₹${last.finalFare || last.suggestedFare || 0}.`
+              : "You have not booked any rides on your account yet. Head to Book a Ride whenever you're ready!";
+          } else if (lower.includes("fare") || lower.includes("cheaper") || lower.includes("price")) {
+            reply = `Sample 6 km pricing:\n• Bike: ~₹${b}\n• Auto: ~₹${a}\n• Car: ~₹${c}`;
+          } else if (lower.includes("pool") || lower.includes("share")) {
+            reply = "Smart Ride Pooling matches you with riders on the same corridor and saves 30% on your fare.";
+          } else if (lower.includes("negotiat") || lower.includes("offer")) {
+            reply = "With Smart Fare Negotiation, you can propose your own fare offer when booking, and nearby drivers can accept or counter-offer.";
+          } else if (lower.includes("book") || lower.includes("ride")) {
+            reply = "Open Book a Ride, set your Pickup (or tap Use Live GPS) and Drop-off, pick Bike/Auto/Car, and tap Confirm Ride Request.";
+          } else {
+            reply = `Hi ${authUser.name}! I can help you with live Bike (~₹${b}), Auto (~₹${a}), and Car (~₹${c}) fares, Smart Pooling, Fare Negotiation, or your ride history.`;
+          }
+        }
+
         const saved = await prisma.assistantMessage.create({
           data: { userId: authUser.id, sender: "assistant", text: reply, actionCard: actionCard || undefined },
         });
