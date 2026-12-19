@@ -1349,6 +1349,7 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
         }
 
         const geminiKey = process.env.GEMINI_API_KEY;
+        let geminiError = "";
         if (geminiKey && q) {
           try {
             const systemContext = [
@@ -1361,7 +1362,7 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
               `Features: Live GPS pickup, Pin on Map, Smart Ride Pooling (30% off), Smart Fare Negotiation, 24/7 Safety & SOS.`,
             ].join("\n");
 
-            for (const model of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+            for (const model of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]) {
               const gRes = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
                 {
@@ -1380,9 +1381,20 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
                   reply = String(text).trim();
                   break;
                 }
+              } else {
+                const errJson = await gRes.json().catch(() => ({}));
+                geminiError = `${model} (${gRes.status}): ${errJson?.error?.message || gRes.statusText}`;
               }
             }
-          } catch {}
+          } catch (e: any) {
+            geminiError = e?.message || "Network error";
+          }
+        } else if (!geminiKey) {
+          geminiError = "GEMINI_API_KEY not set";
+        }
+
+        if (!reply && geminiError) {
+          reply = `AI Assistant could not reach Gemini (${geminiError}).`;
         }
 
         if (!reply) {
