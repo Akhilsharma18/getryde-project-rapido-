@@ -1389,9 +1389,6 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
               const data = await res.json();
               const text = data?.choices?.[0]?.message?.content;
               if (text) reply = String(text).trim();
-            } else {
-              const errJson = await res.json().catch(() => ({}));
-              reply = `AI provider error (${res.status}): ${errJson?.error?.message || res.statusText}`;
             }
           } catch {}
         }
