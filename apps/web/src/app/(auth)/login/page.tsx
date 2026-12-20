@@ -141,14 +141,26 @@ export default function LoginPage() {
           onChange={(e) => setIdentifier(e.target.value)}
         />
 
-        <Input
-          label="Password"
-          type="password"
-          placeholder="Enter your password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-semibold text-gray-700 tracking-wide uppercase">
+              Password
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-xs font-bold text-[#111111] hover:underline"
+            >
+              Forgot Password?
+            </Link>
+          </div>
+          <Input
+            type="password"
+            placeholder="Enter your password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
 
         <Button
           type="submit"

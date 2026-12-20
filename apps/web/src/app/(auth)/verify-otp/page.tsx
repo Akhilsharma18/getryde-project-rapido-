@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { OtpInput } from "@/components/ui/otp-input";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/auth-store";
 import { apiClient, getApiErrorMessage } from "@/services/api-client";
 import { UserRole } from "@getryde/shared";
-import { CheckCircle2, RotateCcw } from "lucide-react";
+import { CheckCircle2, RotateCcw, ShieldCheck } from "lucide-react";
 
 function VerifyOtpContent() {
   const router = useRouter();
@@ -17,16 +18,16 @@ function VerifyOtpContent() {
   const phone = searchParams.get("phone") || "";
   const roleParam = (searchParams.get("role") as UserRole) || UserRole.RIDER;
 
-  const [otp, setOtp] = useState(["", "", "", "", "", ""]);
-  const [countdown, setCountdown] = useState(60);
+  const [otp, setOtp] = useState("");
+  const [countdown, setCountdown] = useState(45);
+  const [previewOtp, setPreviewOtp] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const login = useAuthStore((state) => state.login);
 
   useEffect(() => {
-    if (countdown > 0) {
-      const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
-      return () => clearTimeout(timer);
-    }
+    if (countdown <= 0) return;
+    const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
   }, [countdown]);
 
   if (!phone) {
@@ -45,31 +46,9 @@ function VerifyOtpContent() {
     );
   }
 
-  const handleOtpChange = (val: string, index: number) => {
-    if (val.length > 1) {
-      val = val[val.length - 1];
-    }
-    const newOtp = [...otp];
-    newOtp[index] = val;
-    setOtp(newOtp);
-
-    if (val && index < 5) {
-      const nextInput = document.getElementById(`otp-input-${index + 1}`);
-      nextInput?.focus();
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
-    if (e.key === "Backspace" && !otp[index] && index > 0) {
-      const prevInput = document.getElementById(`otp-input-${index - 1}`);
-      prevInput?.focus();
-    }
-  };
-
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
-    const code = otp.join("");
-    if (code.length !== 6) {
+    if (!/^\d{6}$/.test(otp)) {
       toast.error("Please enter the complete 6-digit OTP code");
       return;
     }
@@ -78,7 +57,7 @@ function VerifyOtpContent() {
     try {
       const res = await apiClient.post("/auth/verify-otp", {
         phone: phone.startsWith("+") ? phone : `+91${phone}`,
-        code,
+        code: otp,
         role: roleParam,
       });
 
@@ -109,12 +88,14 @@ function VerifyOtpContent() {
 
   const handleResend = async () => {
     try {
-      await apiClient.post("/auth/send-otp", {
+      const res = await apiClient.post("/auth/send-otp", {
         phone: phone.startsWith("+") ? phone : `+91${phone}`,
         role: roleParam,
       });
-      setCountdown(60);
-      toast.success("New OTP sent");
+      setPreviewOtp(res.data?.data?.previewOtp || null);
+      setCountdown(res.data?.data?.resendAfterSeconds ?? 45);
+      setOtp("");
+      toast.success(res.data?.message || "New OTP sent");
     } catch (err: any) {
       toast.error(getApiErrorMessage(err, "Failed to resend OTP"));
     }
@@ -130,22 +111,29 @@ function VerifyOtpContent() {
         </p>
       </div>
 
-      <form onSubmit={handleVerify} className="space-y-6">
-        <div className="flex justify-between gap-2">
-          {otp.map((digit, idx) => (
-            <input
-              key={idx}
-              id={`otp-input-${idx}`}
-              type="text"
-              inputMode="numeric"
-              maxLength={1}
-              value={digit}
-              onChange={(e) => handleOtpChange(e.target.value.replace(/\D/g, ""), idx)}
-              onKeyDown={(e) => handleKeyDown(e, idx)}
-              className="w-12 h-14 text-center text-xl font-black rounded-xl border border-gray-200 focus:border-[#111111] focus:ring-2 focus:ring-[#B9F227]/40 outline-none bg-white text-[#111111]"
-            />
-          ))}
-        </div>
+      <form onSubmit={handleVerify} className="space-y-5">
+        {previewOtp && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <ShieldCheck className="w-4 h-4 text-amber-600 flex-shrink-0" />
+              <span>In-App OTP (Testing Mode)</span>
+            </div>
+            <div className="flex items-center justify-between bg-white border border-amber-200 rounded-xl px-3 py-2">
+              <span className="font-mono text-lg font-black tracking-[0.35em] text-[#111111]">
+                {previewOtp}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOtp(previewOtp)}
+                className="text-xs font-bold px-2.5 py-1 rounded-lg bg-[#111111] text-[#B9F227]"
+              >
+                Fill OTP
+              </button>
+            </div>
+          </div>
+        )}
+
+        <OtpInput value={otp} onChange={setOtp} disabled={isLoading} idPrefix="otp-input" />
 
         <div className="text-center">
           {countdown > 0 ? (

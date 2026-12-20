@@ -12,6 +12,11 @@ import {
   verifyToken,
 } from "@/lib/server/auth";
 import {
+  hasAnyDeliveryProvider,
+  issueOtp,
+  validateOtpWithoutConsuming,
+} from "@/lib/server/otp";
+import {
   DriverAvailability,
   NotificationType,
   PaymentMethod,
@@ -81,11 +86,53 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
     const prisma = getPrisma();
 
     // ==================== AUTH ====================
+    if (method === "POST" && path === "auth/register/send-otp") {
+      const body = await readJson(req);
+      const role = body.role as UserRole;
+      if (role !== UserRole.RIDER && role !== UserRole.DRIVER) {
+        throw new HttpError(403, "Self-registration is only available for Rider and Driver accounts");
+      }
+
+      const phone = normalizePhone(body.phone);
+      const email = body.email ? String(body.email).trim().toLowerCase() : null;
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new HttpError(400, "Please enter a valid email address");
+      }
+
+      if (await prisma.user.findUnique({ where: { phone } })) {
+        throw new HttpError(409, "An account with this mobile number already exists");
+      }
+      if (email && (await prisma.user.findUnique({ where: { email } }))) {
+        throw new HttpError(409, "An account with this email address already exists");
+      }
+
+      const result = await issueOtp(prisma, {
+        phone,
+        purpose: "REGISTER",
+        email,
+        isAdmin: false,
+      });
+
+      const message =
+        result.channel === "email"
+          ? `OTP sent to ${result.destination}`
+          : result.channel === "sms"
+          ? `OTP sent via SMS to ${result.destination}`
+          : "OTP generated (SMS/Email gateway not configured yet — use the preview code below)";
+
+      return NextResponse.json({
+        success: true,
+        message,
+        data: { phone, ...result },
+      });
+    }
+
     if (method === "POST" && path === "auth/register") {
       const body = await readJson(req);
       const name = String(body.name || "").trim();
       const password = String(body.password || "");
       const role = body.role as UserRole;
+      const otpCode = String(body.otpCode || "").trim();
 
       if (role !== UserRole.RIDER && role !== UserRole.DRIVER) {
         throw new HttpError(403, "Self-registration is only available for Rider and Driver accounts");
@@ -96,9 +143,15 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
       if (password.length < 6) {
         throw new HttpError(400, "Password must be at least 6 characters");
       }
+      if (!otpCode) {
+        throw new HttpError(400, "Please request and enter the 6-digit OTP to create your account");
+      }
 
       const phone = normalizePhone(body.phone);
       const email = body.email ? String(body.email).trim().toLowerCase() : null;
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new HttpError(400, "Please enter a valid email address");
+      }
 
       if (await prisma.user.findUnique({ where: { phone } })) {
         throw new HttpError(409, "An account with this mobile number already exists");
@@ -107,26 +160,49 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
         throw new HttpError(409, "An account with this email address already exists");
       }
 
+      const otpRecord = await validateOtpWithoutConsuming(prisma, {
+        phone,
+        purpose: "REGISTER",
+        code: otpCode,
+      });
+
       const passwordHash = await bcrypt.hash(password, 10);
-      const user = await prisma.user.create({
-        data: {
-          phone,
-          email,
-          name,
-          passwordHash,
-          role,
-          isVerified: true,
-          lastLoginAt: new Date(),
-          riderProfile:
-            role === UserRole.RIDER
-              ? { create: { totalRides: 0, totalSpent: 0, walletBalance: 0, avgRating: 0 } }
-              : undefined,
-          driverProfile:
-            role === UserRole.DRIVER
-              ? { create: { totalRides: 0, totalEarnings: 0, avgRating: 0 } }
-              : undefined,
-        },
-        include: { riderProfile: true, driverProfile: true },
+      const user = await prisma.$transaction(async (tx) => {
+        const consumed = await tx.otpCode.updateMany({
+          where: { id: otpRecord.id, verifiedAt: null },
+          data: { verifiedAt: new Date() },
+        });
+        if (consumed.count !== 1) {
+          throw new HttpError(400, "OTP has already been used. Please request a new OTP.");
+        }
+
+        const created = await tx.user.create({
+          data: {
+            phone,
+            email,
+            name,
+            passwordHash,
+            role,
+            isVerified: true,
+            lastLoginAt: new Date(),
+            riderProfile:
+              role === UserRole.RIDER
+                ? { create: { totalRides: 0, totalSpent: 0, walletBalance: 0, avgRating: 0 } }
+                : undefined,
+            driverProfile:
+              role === UserRole.DRIVER
+                ? { create: { totalRides: 0, totalEarnings: 0, avgRating: 0 } }
+                : undefined,
+          },
+          include: { riderProfile: true, driverProfile: true },
+        });
+
+        await tx.otpCode.update({
+          where: { id: otpRecord.id },
+          data: { userId: created.id },
+        });
+
+        return created;
       });
 
       const tokens = signTokenPair(user);
@@ -139,6 +215,226 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
       });
 
       return NextResponse.json({ success: true, data: { user: sanitizeUser(user), ...tokens } }, { status: 201 });
+    }
+
+    if (method === "POST" && path === "auth/forgot-password/send-otp") {
+      const body = await readJson(req);
+      const rawIdentifier = String(body.identifier || "").trim();
+      if (!rawIdentifier) {
+        throw new HttpError(400, "Please enter your registered mobile number or email");
+      }
+
+      const isEmail = rawIdentifier.includes("@");
+      const where = isEmail
+        ? { email: rawIdentifier.toLowerCase() }
+        : { phone: normalizePhone(rawIdentifier) };
+
+      const user = await prisma.user.findUnique({ where });
+      if (!user) {
+        const isProd = process.env.NODE_ENV === "production";
+        const previewEnabled = !isProd || process.env.OTP_PREVIEW_MODE === "true";
+        const maybeHasProvider = isEmail
+          ? Boolean(process.env.RESEND_API_KEY) || hasAnyDeliveryProvider("+910000000000", null)
+          : hasAnyDeliveryProvider(where.phone as string, process.env.RESEND_API_KEY ? "x@x.com" : null);
+        if (maybeHasProvider) {
+          return NextResponse.json({
+            success: true,
+            message: "If an account exists for that contact, a password reset OTP has been sent.",
+            data: {
+              channel: isEmail ? "email" : "sms",
+              destination: rawIdentifier,
+              expiresInSeconds: 300,
+              resendAfterSeconds: 45,
+            },
+          });
+        }
+        if (!previewEnabled) {
+          throw new HttpError(
+            503,
+            "SMS/Email OTP delivery is not configured yet. Add FAST2SMS_API_KEY, TWILIO credentials, MSG91, or RESEND_API_KEY in Vercel Environment Variables — or set OTP_PREVIEW_MODE=true for testing."
+          );
+        }
+        throw new HttpError(404, "No registered account found for this mobile number or email");
+      }
+
+      if (user.status !== "ACTIVE") {
+        throw new HttpError(403, `Your account is ${user.status.toLowerCase()}`);
+      }
+
+      const isAdmin =
+        user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+      const result = await issueOtp(prisma, {
+        phone: user.phone,
+        purpose: "RESET_PASSWORD",
+        userId: user.id,
+        email: user.email,
+        isAdmin,
+      });
+
+      const message =
+        result.channel === "email"
+          ? `Password reset OTP sent to ${result.destination}`
+          : result.channel === "sms"
+          ? `Password reset OTP sent via SMS to ${result.destination}`
+          : "Reset OTP generated (testing mode — use the preview code below)";
+
+      return NextResponse.json({
+        success: true,
+        message,
+        data: result,
+      });
+    }
+
+    if (method === "POST" && path === "auth/forgot-password/reset") {
+      const body = await readJson(req);
+      const rawIdentifier = String(body.identifier || "").trim();
+      const otpCode = String(body.otpCode || "").trim();
+      const newPassword = String(body.newPassword || "");
+
+      if (!rawIdentifier) {
+        throw new HttpError(400, "Please enter your registered mobile number or email");
+      }
+      if (!otpCode) {
+        throw new HttpError(400, "Please enter the 6-digit reset OTP");
+      }
+      if (newPassword.length < 6) {
+        throw new HttpError(400, "New password must be at least 6 characters");
+      }
+
+      const where = rawIdentifier.includes("@")
+        ? { email: rawIdentifier.toLowerCase() }
+        : { phone: normalizePhone(rawIdentifier) };
+
+      const user = await prisma.user.findUnique({ where });
+      if (!user) {
+        throw new HttpError(400, "Invalid or expired OTP code");
+      }
+      if (user.status !== "ACTIVE") {
+        throw new HttpError(403, `Your account is ${user.status.toLowerCase()}`);
+      }
+
+      const otpRecord = await validateOtpWithoutConsuming(prisma, {
+        phone: user.phone,
+        purpose: "RESET_PASSWORD",
+        code: otpCode,
+      });
+
+      const passwordHash = await bcrypt.hash(newPassword, 10);
+      await prisma.$transaction(async (tx) => {
+        const consumed = await tx.otpCode.updateMany({
+          where: { id: otpRecord.id, verifiedAt: null },
+          data: { verifiedAt: new Date() },
+        });
+        if (consumed.count !== 1) {
+          throw new HttpError(400, "OTP has already been used. Please request a new OTP.");
+        }
+
+        await tx.user.update({
+          where: { id: user.id },
+          data: { passwordHash },
+        });
+
+        await tx.refreshToken.updateMany({
+          where: { userId: user.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: "Password reset successfully. Please sign in with your new password.",
+      });
+    }
+
+    if (method === "POST" && path === "auth/send-otp") {
+      const body = await readJson(req);
+      const phone = normalizePhone(body.phone);
+      const user = await prisma.user.findUnique({ where: { phone } });
+      if (!user) {
+        throw new HttpError(404, "No registered account found for this mobile number. Please register first.");
+      }
+      if (user.status !== "ACTIVE") {
+        throw new HttpError(403, `Your account is ${user.status.toLowerCase()}`);
+      }
+
+      const isAdmin =
+        user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+      const result = await issueOtp(prisma, {
+        phone,
+        purpose: "LOGIN",
+        userId: user.id,
+        email: user.email,
+        isAdmin,
+      });
+
+      return NextResponse.json({
+        success: true,
+        message:
+          result.channel === "preview"
+            ? "Login OTP generated (testing mode)"
+            : `OTP sent to ${result.destination}`,
+        data: result,
+      });
+    }
+
+    if (method === "POST" && path === "auth/verify-otp") {
+      const body = await readJson(req);
+      const phone = normalizePhone(body.phone);
+      const code = String(body.code || body.otpCode || "").trim();
+      const role = body.role as UserRole | undefined;
+
+      const user = await prisma.user.findUnique({
+        where: { phone },
+        include: { riderProfile: true, driverProfile: true },
+      });
+      if (!user) {
+        throw new HttpError(401, "Account not found");
+      }
+      if (user.status !== "ACTIVE") {
+        throw new HttpError(403, `Your account is ${user.status.toLowerCase()}`);
+      }
+      if (role) {
+        const matches =
+          role === user.role || (role === UserRole.ADMIN && user.role === UserRole.SUPER_ADMIN);
+        if (!matches) {
+          throw new HttpError(
+            403,
+            `This account is registered as ${user.role}. Please select the ${user.role} login option.`
+          );
+        }
+      }
+
+      const otpRecord = await validateOtpWithoutConsuming(prisma, {
+        phone,
+        purpose: "LOGIN",
+        code,
+      });
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const consumed = await tx.otpCode.updateMany({
+          where: { id: otpRecord.id, verifiedAt: null },
+          data: { verifiedAt: new Date() },
+        });
+        if (consumed.count !== 1) {
+          throw new HttpError(400, "OTP has already been used. Please request a new OTP.");
+        }
+        return tx.user.update({
+          where: { id: user.id },
+          data: { isVerified: true, lastLoginAt: new Date() },
+          include: { riderProfile: true, driverProfile: true },
+        });
+      });
+
+      const tokens = signTokenPair(updated);
+      await prisma.refreshToken.create({
+        data: {
+          token: tokens.refreshToken,
+          userId: updated.id,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      });
+
+      return NextResponse.json({ success: true, data: { user: sanitizeUser(updated), ...tokens } });
     }
 
     if (method === "POST" && path === "auth/login") {
