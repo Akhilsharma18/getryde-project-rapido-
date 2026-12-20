@@ -117,9 +117,31 @@ async function deliverOtpExternally(params: {
   }
 
   // 2. Fast2SMS (India +91 numbers)
+  // Supports DLT template (`route: "dlt"` when FAST2SMS_SENDER_ID & FAST2SMS_MESSAGE_ID are set)
+  // or Quick SMS (`route: "q"` when no DLT template is configured; legacy `route: "otp"` is discontinued).
   const fast2SmsKey = process.env.FAST2SMS_API_KEY?.trim();
   if (fast2SmsKey && /^\+91\d{10}$/.test(phone)) {
     const tenDigit = phone.slice(3);
+    const senderId = process.env.FAST2SMS_SENDER_ID?.trim();
+    const messageId = process.env.FAST2SMS_MESSAGE_ID?.trim();
+
+    const payload =
+      senderId && messageId
+        ? {
+            route: "dlt",
+            sender_id: senderId,
+            message: messageId,
+            variables_values: code,
+            numbers: tenDigit,
+          }
+        : {
+            route: "q",
+            message: text,
+            language: "english",
+            flash: 0,
+            numbers: tenDigit,
+          };
+
     const res = await fetch("https://www.fast2sms.com/dev/bulkV2", {
       method: "POST",
       headers: {
@@ -127,16 +149,17 @@ async function deliverOtpExternally(params: {
         "Content-Type": "application/json",
       },
       signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({
-        route: "otp",
-        variables_values: code,
-        numbers: tenDigit,
-      }),
+      body: JSON.stringify(payload),
     });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.error("[otp] Fast2SMS delivery failed:", res.status, errText);
-      throw new HttpError(502, "Failed to send OTP SMS. Please check Fast2SMS configuration.");
+    const resData = await res.json().catch(() => null);
+    if (!res.ok || resData?.return === false) {
+      const detail = Array.isArray(resData?.message)
+        ? resData.message.join(" ")
+        : typeof resData?.message === "string"
+        ? resData.message
+        : `HTTP ${res.status}`;
+      console.error("[otp] Fast2SMS delivery failed:", res.status, resData);
+      throw new HttpError(502, `Fast2SMS error: ${detail}`);
     }
     return { channel: "sms", destination: maskPhone(phone) };
   }
