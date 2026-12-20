@@ -1622,12 +1622,22 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
       if (method === "POST" && path === "assistant/chat") {
         const body = await readJson(req);
         const q = String(body.query || "").trim();
+        if (!q) {
+          throw new HttpError(400, "Please enter a message.");
+        }
         const lower = q.toLowerCase();
-        if (q) {
-          await prisma.assistantMessage.create({ data: { userId: authUser.id, sender: "user", text: q } });
+
+        const groqKey = process.env.GROQ_API_KEY?.trim();
+        const openaiKey = process.env.OPENAI_API_KEY?.trim();
+        const geminiKey = process.env.GEMINI_API_KEY?.trim();
+        if (!groqKey && !openaiKey && !geminiKey) {
+          throw new HttpError(
+            500,
+            "No AI API key configured. Add GROQ_API_KEY or GEMINI_API_KEY in Vercel Environment Variables."
+          );
         }
 
-        const [b, a, c, last] = await Promise.all([
+        const [b, a, c, last, recentHistory] = await Promise.all([
           calcFare(VehicleCategory.BIKE, 6, false),
           calcFare(VehicleCategory.AUTO, 6, false),
           calcFare(VehicleCategory.CAR, 6, false),
@@ -1635,19 +1645,21 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
             where: { riderId: authUser.id },
             orderBy: { createdAt: "desc" },
           }),
+          prisma.assistantMessage.findMany({
+            where: { userId: authUser.id },
+            orderBy: { createdAt: "desc" },
+            take: 6,
+            select: { sender: true, text: true },
+          }),
         ]);
 
+        const historyOrdered = [...recentHistory].reverse();
         let reply = "";
         let actionCard: any = null;
+        const providerErrors: string[] = [];
 
         if (lower.includes("fare") || lower.includes("cheaper") || lower.includes("price")) {
           actionCard = { type: "ESTIMATE", data: { cheapest: `Bike (~₹${b})` } };
-        }
-
-        const groqKey = process.env.GROQ_API_KEY?.trim();
-        const geminiKey = process.env.GEMINI_API_KEY?.trim();
-        if (!groqKey && !geminiKey) {
-          throw new HttpError(500, "No AI API key configured");
         }
 
         const systemContext = [
@@ -1660,62 +1672,151 @@ async function handleRequest(req: NextRequest, context: { params: Promise<{ rout
           `Features: Live GPS pickup, Pin on Map, Smart Ride Pooling (30% off), Smart Fare Negotiation, 24/7 Safety & SOS.`,
         ].join("\n");
 
-        if (q && groqKey) {
+        const openAiMessages = [
+          { role: "system", content: systemContext },
+          ...historyOrdered.map((m) => ({
+            role: m.sender === "assistant" ? "assistant" : "user",
+            content: m.text,
+          })),
+          { role: "user", content: q },
+        ];
+
+        // 1. Groq (preferred when gsk_ key is present — fast, free tier)
+        if (groqKey && groqKey.startsWith("gsk_")) {
+          for (const model of ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"]) {
+            try {
+              const gRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${groqKey}`,
+                },
+                signal: AbortSignal.timeout(5000),
+                body: JSON.stringify({ model, messages: openAiMessages }),
+              });
+              if (gRes.ok) {
+                const data = await gRes.json();
+                const text = data?.choices?.[0]?.message?.content;
+                if (text) {
+                  reply = String(text).trim();
+                  break;
+                }
+              } else {
+                const errJson = await gRes.json().catch(() => ({}));
+                providerErrors.push(
+                  `Groq ${model} (${gRes.status}): ${errJson?.error?.message || gRes.statusText}`
+                );
+                if (gRes.status === 401) break;
+              }
+            } catch (e: any) {
+              providerErrors.push(`Groq ${model}: ${e?.message || "timeout"}`);
+            }
+          }
+        } else if (groqKey) {
+          providerErrors.push("GROQ_API_KEY does not start with gsk_");
+        }
+
+        // 2. OpenAI (optional when sk- key is present)
+        if (!reply && openaiKey && openaiKey.startsWith("sk-")) {
           try {
-            const gRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            const oRes = await fetch("https://api.openai.com/v1/chat/completions", {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                Authorization: `Bearer ${groqKey}`,
+                Authorization: `Bearer ${openaiKey}`,
               },
-              signal: AbortSignal.timeout(8000),
-              body: JSON.stringify({
-                model: "llama-3.1-8b-instant",
-                messages: [
-                  { role: "system", content: systemContext },
-                  { role: "user", content: q },
-                ],
-              }),
+              signal: AbortSignal.timeout(6000),
+              body: JSON.stringify({ model: "gpt-4o-mini", messages: openAiMessages }),
             });
-            if (gRes.ok) {
-              const data = await gRes.json();
+            if (oRes.ok) {
+              const data = await oRes.json();
               const text = data?.choices?.[0]?.message?.content;
               if (text) reply = String(text).trim();
+            } else {
+              const errJson = await oRes.json().catch(() => ({}));
+              providerErrors.push(
+                `OpenAI (${oRes.status}): ${errJson?.error?.message || oRes.statusText}`
+              );
             }
-          } catch {}
+          } catch (e: any) {
+            providerErrors.push(`OpenAI: ${e?.message || "timeout"}`);
+          }
         }
 
-        if (!reply && q && geminiKey) {
-          for (const model of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]) {
+        // 3. Gemini (current supported non-deprecated models; 2.0-flash was shut down and 2.5-flash deprecated)
+        if (!reply && geminiKey) {
+          const geminiContents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
+          for (const m of historyOrdered) {
+            const role = m.sender === "assistant" ? "model" : "user";
+            if (geminiContents.length === 0 && role === "model") continue;
+            const prev = geminiContents[geminiContents.length - 1];
+            if (prev && prev.role === role) {
+              prev.parts[0].text += `\n${m.text}`;
+            } else {
+              geminiContents.push({ role, parts: [{ text: m.text }] });
+            }
+          }
+          const lastTurn = geminiContents[geminiContents.length - 1];
+          if (lastTurn && lastTurn.role === "user") {
+            lastTurn.parts[0].text += `\n${q}`;
+          } else {
+            geminiContents.push({ role: "user", parts: [{ text: q }] });
+          }
+          const geminiModels = [
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.6-flash",
+            "gemini-4-hydrogen",
+          ];
+          for (const model of geminiModels) {
             try {
               const gRes = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  signal: AbortSignal.timeout(8000),
+                  signal: AbortSignal.timeout(6000),
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: systemContext }] },
-                    contents: [{ role: "user", parts: [{ text: q }] }],
+                    contents: geminiContents,
                   }),
                 }
               );
               if (gRes.ok) {
                 const gData = await gRes.json();
-                const text = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
+                const text = gData?.candidates?.[0]?.content?.parts
+                  ?.map((p: any) => p?.text || "")
+                  .join("")
+                  .trim();
                 if (text) {
-                  reply = String(text).trim();
+                  reply = text;
                   break;
                 }
+              } else {
+                const errJson = await gRes.json().catch(() => ({}));
+                providerErrors.push(
+                  `Gemini ${model} (${gRes.status}): ${errJson?.error?.message || gRes.statusText}`
+                );
+                if (gRes.status === 400 || gRes.status === 403) {
+                  const msg = String(errJson?.error?.message || "").toLowerCase();
+                  if (msg.includes("api key") || msg.includes("permission")) break;
+                }
               }
-            } catch {}
+            } catch (e: any) {
+              providerErrors.push(`Gemini ${model}: ${e?.message || "timeout"}`);
+            }
           }
         }
 
         if (!reply) {
-          throw new HttpError(503, "Gemini is temporarily busy. Please try again.");
+          console.error("[assistant] All AI providers failed:", providerErrors);
+          const summary = providerErrors.slice(0, 2).join(" | ") || "No AI provider responded";
+          throw new HttpError(503, `AI service unavailable (${summary}). Please try again.`);
         }
 
+        await prisma.assistantMessage.create({
+          data: { userId: authUser.id, sender: "user", text: q },
+        });
         const saved = await prisma.assistantMessage.create({
           data: { userId: authUser.id, sender: "assistant", text: reply, actionCard: actionCard || undefined },
         });

@@ -84,7 +84,17 @@ export default function RiderAssistantPage() {
         },
       ]);
     } catch (err) {
-      toast.error(getApiErrorMessage(err, "Failed to reach assistant"));
+      const msg = getApiErrorMessage(err, "Failed to reach assistant");
+      toast.error(msg);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: "err-" + Date.now(),
+          sender: "assistant",
+          text: msg,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
     } finally {
       setIsTyping(false);
     }
